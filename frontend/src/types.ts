@@ -145,3 +145,25 @@ export interface EnrichTrailersResult {
     fields: string[];
   }>;
 }
+
+export interface DiscoverParams {
+  media_type?: 'movie' | 'series';
+  feed?: 'top' | 'imdbRating' | 'year';
+  genre?: string;
+  search?: string;
+  skip?: number;
+  limit?: number;
+}
+
+export interface DiscoverCatalogResponse {
+  source: string;
+  media_type: 'movie' | 'series';
+  feed: 'top' | 'imdbRating' | 'year';
+  genre: string | null;
+  search: string | null;
+  skip: number;
+  count: number;
+  has_more: boolean;
+  cached: boolean;
+  items: Movie[];
+}

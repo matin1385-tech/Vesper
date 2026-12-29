@@ -9,13 +9,19 @@ use std::sync::Arc;
 
 use crate::{
     models::{CreateReviewRequest, ReviewDoc, ReviewResponse},
-    routes::{err, find_movie_by_slug_or_id, require_user, ApiError, AppState},
+    routes::{
+        discover::parse_cinemeta_slug,
+        err, find_movie_by_slug_or_id, require_user, ApiError, AppState,
+    },
 };
 
 pub async fn list_reviews(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
 ) -> Result<Json<Vec<ReviewResponse>>, ApiError> {
+    if parse_cinemeta_slug(&slug).is_some() {
+        return Ok(Json(vec![]));
+    }
     let movie = find_movie_by_slug_or_id(&state.db, &slug).await?;
     let oid = movie.id.unwrap_or_else(ObjectId::new);
 

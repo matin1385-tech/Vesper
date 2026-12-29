@@ -1,5 +1,6 @@
 pub mod assistant;
 pub mod auth;
+pub mod discover;
 pub mod health;
 pub mod importer;
 pub mod media;

@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
@@ -11,8 +11,10 @@ use std::sync::Arc;
 
 use crate::{
     auth::extract_optional_user,
+    middleware::RequestId,
     models::{EpisodeDoc, EpisodeResponse, MovieDoc, MovieResponse, WatchlistDoc},
     routes::{
+        discover::{fetch_live_meta_json, parse_cinemeta_slug},
         episode_to_response, err, find_movie_by_slug_or_id, movie_to_response, ApiError, AppState,
     },
 };
@@ -118,9 +120,15 @@ pub async fn list_movies(
 
 pub async fn get_movie(
     State(state): State<Arc<AppState>>,
+    Extension(RequestId(req_id)): Extension<RequestId>,
     headers: HeaderMap,
     Path(slug): Path<String>,
-) -> Result<Json<MovieResponse>, ApiError> {
+) -> Result<Json<serde_json::Value>, ApiError> {
+    if let Some((media_type, imdb_id)) = parse_cinemeta_slug(&slug) {
+        let meta = fetch_live_meta_json(&state, &req_id, media_type, imdb_id).await?;
+        return Ok(Json(meta));
+    }
+
     let movie = find_movie_by_slug_or_id(&state.db, &slug).await?;
     let oid = movie.id.unwrap_or_else(ObjectId::new);
 
@@ -156,7 +164,10 @@ pub async fn get_movie(
         None
     };
 
-    Ok(Json(movie_to_response(movie, &state.config, in_wl, episodes)))
+    let resp = movie_to_response(movie, &state.config, in_wl, episodes);
+    let val = serde_json::to_value(resp)
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(val))
 }
 
 pub async fn list_episodes(

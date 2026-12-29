@@ -3,6 +3,8 @@ import type {
   AuthResponse,
   ContinueWatchingItem,
   EnrichTrailersResult,
+  DiscoverCatalogResponse,
+  DiscoverParams,
   ImportSourceInfo,
   ImportSyncResult,
   Movie,
@@ -137,6 +139,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ limit }),
     }),
+  getDiscoverCatalog: (params?: DiscoverParams) => {
+    const qs = new URLSearchParams();
+    if (params?.media_type) qs.set('media_type', params.media_type);
+    if (params?.feed) qs.set('feed', params.feed);
+    if (params?.genre && params.genre !== 'all') qs.set('genre', params.genre);
+    if (params?.search?.trim()) qs.set('search', params.search.trim());
+    if (params?.skip) qs.set('skip', String(params.skip));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<DiscoverCatalogResponse>(`/api/discover${suffix}`);
+  },
 };
 
 export async function streamAssistant(

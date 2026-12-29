@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
-import { useMoviesQuery, useToggleWatchlistMutation, useWatchlistQuery } from '../api/queries';
+import {
+  useDiscoverCatalogQuery,
+  useMoviesQuery,
+  useToggleWatchlistMutation,
+  useWatchlistQuery,
+} from '../api/queries';
 import type { Movie } from '../types';
 
 const KX = [-6, 5, -4, 6, -5, 4, -6, 5];
@@ -14,7 +19,40 @@ const KY = [3, -5, 4, -3, 5, -4, 3, -5];
  *   and plays its muted <500KB teaser clip.
  */
 export const ScreeningRoomPage: React.FC = () => {
-  const { data: movies = [] } = useMoviesQuery();
+  const [sourceMode, setSourceMode] = useState<'library' | 'live-movie' | 'live-series'>('library');
+  const [liveFeed, setLiveFeed] = useState<'top' | 'imdbRating' | 'year'>('top');
+  const [liveSkip, setLiveSkip] = useState(0);
+  const [liveItems, setLiveItems] = useState<Movie[]>([]);
+
+  const isLive = sourceMode !== 'library';
+  const { data: localMovies = [] } = useMoviesQuery();
+  const { data: liveData, isFetching: liveFetching } = useDiscoverCatalogQuery(
+    {
+      media_type: sourceMode === 'live-series' ? 'series' : 'movie',
+      feed: liveFeed,
+      skip: liveSkip,
+      limit: 24,
+    },
+    isLive
+  );
+
+  useEffect(() => {
+    if (!liveData?.items) return;
+    setLiveItems((prev) => {
+      if (liveSkip === 0) return liveData.items;
+      const seen = new Set(prev.map((m) => m.slug));
+      const merged = [...prev];
+      for (const item of liveData.items) {
+        if (!seen.has(item.slug)) {
+          seen.add(item.slug);
+          merged.push(item);
+        }
+      }
+      return merged;
+    });
+  }, [liveData, liveSkip]);
+
+  const movies = isLive ? liveItems : localMovies;
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
 
@@ -123,12 +161,73 @@ export const ScreeningRoomPage: React.FC = () => {
 
   return (
     <section>
-      <h1 className="h2 mb-1">Screening room</h1>
-      <p className="mb-3">
-        {isTouch
-          ? 'Scroll to center a poster under the spotlight. Tap one to open it.'
-          : 'Move the light over a poster. Click one to open it.'}
-      </p>
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <div>
+          <h1 className="h2 mb-1">Screening room</h1>
+          <p className="mb-0">
+            {isTouch
+              ? 'Scroll to center a poster under the spotlight. Tap one to open it.'
+              : 'Hover over any poster to play its trailer. Click one to open it.'}
+          </p>
+        </div>
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={`btn-x${sourceMode === 'library' ? ' sun' : ''}`}
+            onClick={() => {
+              setSourceMode('library');
+              setPlayingId(null);
+            }}
+          >
+            Library
+          </button>
+          <button
+            type="button"
+            className={`btn-x${sourceMode === 'live-movie' ? ' sun' : ''}`}
+            onClick={() => {
+              setSourceMode('live-movie');
+              setLiveSkip(0);
+              setLiveItems([]);
+              setPlayingId(null);
+            }}
+          >
+            Live Movies
+          </button>
+          <button
+            type="button"
+            className={`btn-x${sourceMode === 'live-series' ? ' sun' : ''}`}
+            onClick={() => {
+              setSourceMode('live-series');
+              setLiveSkip(0);
+              setLiveItems([]);
+              setPlayingId(null);
+            }}
+          >
+            Live Series
+          </button>
+        </div>
+      </div>
+
+      {isLive && (
+        <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+          {(['top', 'imdbRating', 'year'] as const).map((feedKey) => (
+            <button
+              key={feedKey}
+              type="button"
+              className={`btn-x${liveFeed === feedKey ? ' sea' : ''}`}
+              onClick={() => {
+                setLiveFeed(feedKey);
+                setLiveSkip(0);
+                setLiveItems([]);
+                setPlayingId(null);
+              }}
+            >
+              {feedKey === 'top' ? 'Popular' : feedKey === 'imdbRating' ? 'Top IMDb' : 'New'}
+            </button>
+          ))}
+          <span className="chip ms-auto">Live · 0 DB storage</span>
+        </div>
+      )}
 
       <div
         className="room"
@@ -208,6 +307,19 @@ export const ScreeningRoomPage: React.FC = () => {
           );
         })}
       </div>
+
+      {isLive && liveData?.has_more && (
+        <div className="text-center mt-4">
+          <button
+            type="button"
+            className="btn-x sea"
+            disabled={liveFetching}
+            onClick={() => setLiveSkip((s) => s + 24)}
+          >
+            {liveFetching ? 'Loading more…' : 'Load more (+24)'}
+          </button>
+        </div>
+      )}
 
       <dialog
         ref={dialogRef}

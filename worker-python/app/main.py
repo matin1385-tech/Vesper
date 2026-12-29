@@ -2,13 +2,14 @@ import logging
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from pymongo import MongoClient
 
 from . import config
 from .assistant import stream_assistant_sse
+from .cinemeta import fetch_discover_catalog, fetch_discover_meta
 from .consumer import AsyncRabbitConsumers
 from .importer import enrich_missing_trailers, get_available_sources, sync_catalog
 from .logging_ctx import request_id_var, setup_logging
@@ -112,3 +113,36 @@ async def import_sync(payload: ImportSyncRequest):
 @app.post("/import/enrich-trailers")
 async def import_enrich_trailers(payload: EnrichTrailersRequest):
     return await enrich_missing_trailers(db=db, limit=payload.limit)
+
+
+@app.get("/discover/catalog")
+async def discover_catalog(
+    media_type: str = "movie",
+    feed: str = "top",
+    genre: str | None = None,
+    search: str | None = None,
+    skip: int = 0,
+    limit: int = 24,
+):
+    try:
+        return await fetch_discover_catalog(
+            media_type=media_type,
+            feed=feed,
+            genre=genre,
+            search=search,
+            skip=skip,
+            limit=limit,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Live catalog unavailable: {type(exc).__name__}: {exc}") from exc
+
+
+@app.get("/discover/meta/{media_type}/{imdb_id}")
+async def discover_meta(media_type: str, imdb_id: str):
+    try:
+        item = await fetch_discover_meta(media_type=media_type, imdb_id=imdb_id)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Live metadata unavailable: {type(exc).__name__}: {exc}") from exc
+    if not item:
+        raise HTTPException(status_code=404, detail="Title not found in live catalog")
+    return item

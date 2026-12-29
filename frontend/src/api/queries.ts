@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import type { Movie, MovieFilters } from '../types';
+import type { DiscoverParams, Movie, MovieFilters } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
@@ -9,6 +9,15 @@ export function useMoviesQuery(filters?: MovieFilters) {
     queryKey: ['movies', filters ?? {}],
     queryFn: () => api.getMovies(filters),
     staleTime: 30_000,
+  });
+}
+
+export function useDiscoverCatalogQuery(params: DiscoverParams, enabled = true) {
+  return useQuery({
+    queryKey: ['discover', params],
+    queryFn: () => api.getDiscoverCatalog(params),
+    enabled,
+    staleTime: 5 * 60_000,
   });
 }
 

@@ -212,6 +212,11 @@ async fn main() {
             "/api/import/enrich-trailers",
             post(routes::importer::enrich_trailers),
         )
+        .route("/api/discover", get(routes::discover::list_discover))
+        .route(
+            "/api/discover/{media_type}/{imdb_id}",
+            get(routes::discover::get_discover_meta),
+        )
         .route("/api/ws/party/{room_id}", get(ws::ws_watch_party))
         .layer(axum_mw::from_fn(middleware::request_id_middleware))
         .layer(CorsLayer::permissive())

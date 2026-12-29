@@ -167,7 +167,23 @@ def main():
     assert {"tvmaze", "kinocheck", "archive", "tmdb"}.issubset(src_ids), src_ids
     print(f"[PASS] 11. Free Catalog Importer sources ready ({', '.join(sorted(src_ids))})")
 
-    print("\nALL 11 VESPER v3.0 END-TO-END CHECKS PASSED!")
+    # 12. Live Keyless Global Catalog (Cinemeta — zero MongoDB writes)
+    count_before = len(all_titles)
+    status, disc, _ = req("GET", "/api/discover?media_type=movie&feed=top&limit=12")
+    assert status == 200 and disc.get("source") == "cinemeta" and len(disc.get("items", [])) >= 10, disc
+    sample_live = disc["items"][0]
+    assert sample_live["slug"].startswith("cm-movie-") and sample_live.get("poster_url"), sample_live
+
+    status, live_meta, _ = req("GET", "/api/movies/cm-movie-tt0816692")
+    assert status == 200 and live_meta["title"] == "Interstellar" and live_meta.get("trailer_url"), live_meta
+    status, live_pb, _ = req("GET", "/api/stream/playback/cm-movie-tt0816692")
+    assert status == 200 and live_pb.get("trailer_url"), live_pb
+
+    status, after_titles, _ = req("GET", "/api/movies")
+    assert status == 200 and len(after_titles) == count_before, "Live discover must not write to MongoDB"
+    print(f"[PASS] 12. Live Cinemeta Global Catalog ({len(disc['items'])} live movies, 0 DB writes, full meta & trailer)")
+
+    print("\nALL 12 VESPER v3.0 END-TO-END CHECKS PASSED!")
 
 
 if __name__ == "__main__":
