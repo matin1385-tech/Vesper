@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+env/
+venv/
+.venv/
+
+# Rust
+backend-rust/target/
+
+# Node / React
+frontend/node_modules/
+frontend/dist/
+
+# Environment & IDE
+.env
+*.env.local
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
