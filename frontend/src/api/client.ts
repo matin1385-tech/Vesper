@@ -210,7 +210,37 @@ export function toYouTubeEmbedUrl(rawUrl: string | null | undefined, autoplay = 
       else if (parsed.pathname.startsWith('/embed/')) videoId = parsed.pathname.split('/')[2] || '';
     }
     if (videoId) {
-      return `https://www.youtube.com/embed/${videoId}${autoplay ? '?autoplay=1' : ''}`;
+      return `https://www.youtube.com/embed/${videoId}${autoplay ? '?autoplay=1&rel=0' : '?rel=0'}`;
+    }
+  } catch {
+    return '';
+  }
+  return rawUrl;
+}
+
+/**
+ * Converts a trailer URL (YouTube or Archive.org embed) into a muted, autoplaying,
+ * looping hover-preview embed URL for the Screening Room cards.
+ */
+export function toTrailerPreviewUrl(rawUrl: string | null | undefined): string {
+  if (!rawUrl) return '';
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.replace(/^www\./, '');
+    let videoId = '';
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.slice(1).split('/')[0] || '';
+    } else if (host === 'youtube.com' || host === 'm.youtube.com') {
+      if (parsed.pathname === '/watch') videoId = parsed.searchParams.get('v') || '';
+      else if (parsed.pathname.startsWith('/shorts/')) videoId = parsed.pathname.split('/')[2] || '';
+      else if (parsed.pathname.startsWith('/embed/')) videoId = parsed.pathname.split('/')[2] || '';
+    }
+    if (videoId) {
+      return `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&controls=0&modestbranding=1&rel=0&playsinline=1&loop=1&playlist=${videoId}`;
+    }
+    if (host.endsWith('archive.org')) {
+      const sep = rawUrl.includes('?') ? '&' : '?';
+      return `${rawUrl}${sep}autoplay=1&mute=1`;
     }
   } catch {
     return '';

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
 import { useMoviesQuery, useToggleWatchlistMutation, useWatchlistQuery } from '../api/queries';
 import type { Movie } from '../types';
 
@@ -19,9 +20,31 @@ export const ScreeningRoomPage: React.FC = () => {
 
   const roomRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const hoverTimerRef = useRef<number | null>(null);
   const [selected, setSelected] = useState<Movie | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [isTouch, setIsTouch] = useState(false);
+
+  const scheduleHoverPlay = (id: string) => {
+    if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(() => {
+      setPlayingId(id);
+    }, 240);
+  };
+
+  const cancelHoverPlay = (id: string) => {
+    if (hoverTimerRef.current) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    setPlayingId((prev) => (prev === id ? null : prev));
+  };
+
+  useEffect(() => {
+    return () => {
+      if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const touchCapable =
@@ -115,6 +138,12 @@ export const ScreeningRoomPage: React.FC = () => {
       >
         {movies.map((m, i) => {
           const isPlaying = playingId === m.id;
+          const trailerPreview = isPlaying ? toTrailerPreviewUrl(m.trailer_url) : '';
+          const badgeLabel = m.trailer_url
+            ? '● Trailer'
+            : m.preview_clip_url
+              ? '● 5s Clip'
+              : '● Teaser';
           return (
             <button
               key={m.id}
@@ -123,14 +152,14 @@ export const ScreeningRoomPage: React.FC = () => {
               className={`reel${isTouch && isPlaying ? ' lit' : ''}`}
               aria-label={`${m.title}, open`}
               onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') setPlayingId(m.id);
+                if (e.pointerType === 'mouse') scheduleHoverPlay(m.id);
               }}
               onPointerLeave={() => {
-                if (!isTouch) setPlayingId((prev) => (prev === m.id ? null : prev));
+                if (!isTouch) cancelHoverPlay(m.id);
               }}
               onFocus={() => setPlayingId(m.id)}
               onBlur={() => {
-                if (!isTouch) setPlayingId((prev) => (prev === m.id ? null : prev));
+                if (!isTouch) cancelHoverPlay(m.id);
               }}
               onClick={(e) => openSpotlight(m, e)}
             >
@@ -148,18 +177,30 @@ export const ScreeningRoomPage: React.FC = () => {
                 ) : (
                   <span className="p-2">{m.title}</span>
                 )}
-                {isPlaying && m.preview_clip_url && (
-                  <video
-                    className="clip"
-                    src={m.preview_clip_url}
-                    muted
-                    loop
-                    autoPlay
-                    playsInline
+                {isPlaying && trailerPreview ? (
+                  <iframe
+                    className="clip clip-embed"
+                    src={trailerPreview}
+                    title={`${m.title} trailer preview`}
+                    allow="autoplay; encrypted-media; picture-in-picture"
+                    tabIndex={-1}
+                    aria-hidden="true"
                   />
+                ) : (
+                  isPlaying &&
+                  m.preview_clip_url && (
+                    <video
+                      className="clip"
+                      src={m.preview_clip_url}
+                      muted
+                      loop
+                      autoPlay
+                      playsInline
+                    />
+                  )
                 )}
                 <i className="bars" />
-                <span className="tag">{m.preview_clip_url ? '● 5s Clip' : '● Teaser'}</span>
+                <span className="tag">{badgeLabel}</span>
                 <i className="prog" />
               </div>
               <span className="cap">{m.title}</span>
@@ -198,18 +239,28 @@ export const ScreeningRoomPage: React.FC = () => {
                   {selected.poster_url && (
                     <img className="art" src={selected.poster_url} alt={selected.title} />
                   )}
-                  {selected.preview_clip_url && (
-                    <video
-                      className="clip"
-                      src={selected.preview_clip_url}
-                      muted
-                      loop
-                      autoPlay
-                      playsInline
+                  {selected.trailer_url ? (
+                    <iframe
+                      className="clip clip-spot"
+                      src={toYouTubeEmbedUrl(selected.trailer_url, true)}
+                      title={`${selected.title} trailer`}
+                      allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                      allowFullScreen
                     />
+                  ) : (
+                    selected.preview_clip_url && (
+                      <video
+                        className="clip"
+                        src={selected.preview_clip_url}
+                        muted
+                        loop
+                        autoPlay
+                        playsInline
+                      />
+                    )
                   )}
                   <i className="bars" />
-                  <span className="tag">● Teaser</span>
+                  <span className="tag">{selected.trailer_url ? '● Trailer' : '● Teaser'}</span>
                   <i className="prog" />
                 </div>
               </div>

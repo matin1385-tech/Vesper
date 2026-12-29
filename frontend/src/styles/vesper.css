@@ -638,6 +638,20 @@ a {
   z-index: 1;
 }
 
+.clip-embed {
+  border: 0;
+  pointer-events: none;
+  transform: scale(1.75);
+  transform-origin: center;
+  background: #07040f;
+}
+
+.clip-spot {
+  border: 0;
+  z-index: 6;
+  background: #07040f;
+}
+
 .poster.playing .art {
   animation: kb 6s ease-in-out infinite alternate;
 }
