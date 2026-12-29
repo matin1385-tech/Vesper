@@ -1,3 +1,5 @@
+name: vesper
+
 services:
   mongodb:
     image: mongo:7.0
@@ -5,7 +7,7 @@ services:
     ports:
       - "${MONGO_PORT:-27019}:27017"
     volumes:
-      - shafaq_v3_mongo:/data/db
+      - vesper_v3_mongo:/data/db
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
@@ -17,13 +19,13 @@ services:
     image: rabbitmq:3-management-alpine
     restart: unless-stopped
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-shafaq}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-shafaq}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-vesper}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-vesper}
     ports:
       - "${RABBITMQ_PORT:-5674}:5672"
       - "${RABBITMQ_MGMT_PORT:-15674}:15672"
     volumes:
-      - shafaq_v3_rabbitmq:/var/lib/rabbitmq
+      - vesper_v3_rabbitmq:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
       interval: 10s
@@ -42,7 +44,7 @@ services:
       - "${MINIO_API_PORT:-9004}:9000"
       - "${MINIO_CONSOLE_PORT:-9005}:9001"
     volumes:
-      - shafaq_v3_minio:/data
+      - vesper_v3_minio:/data
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 10s
@@ -64,13 +66,13 @@ services:
         condition: service_healthy
     environment:
       MONGO_URI: ${MONGO_URI:-mongodb://mongodb:27017}
-      MONGO_DB_NAME: ${MONGO_DB_NAME:-shafaq_v3}
-      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://shafaq:shafaq@rabbitmq:5672/%2f}
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-vesper_v3}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://vesper:vesper@rabbitmq:5672/%2f}
       MINIO_ENDPOINT_URL: ${MINIO_ENDPOINT_URL:-http://minio:9000}
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9004}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-shafaq-media}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-vesper-media}
       AUTO_SEED_FROM_SQLITE: ${AUTO_SEED_FROM_SQLITE:-true}
       ENABLE_SAMPLE_HLS_SEED: ${ENABLE_SAMPLE_HLS_SEED:-true}
       PROGRESS_BATCH_SIZE: ${PROGRESS_BATCH_SIZE:-50}
@@ -101,15 +103,15 @@ services:
         condition: service_healthy
     environment:
       PORT: "8080"
-      JWT_SECRET: ${JWT_SECRET:-shafaq-v3-super-secret-change-in-production}
+      JWT_SECRET: ${JWT_SECRET:-vesper-v3-super-secret-change-in-production}
       MONGO_URI: ${MONGO_URI:-mongodb://mongodb:27017}
-      MONGO_DB_NAME: ${MONGO_DB_NAME:-shafaq_v3}
-      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://shafaq:shafaq@rabbitmq:5672/%2f}
+      MONGO_DB_NAME: ${MONGO_DB_NAME:-vesper_v3}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://vesper:vesper@rabbitmq:5672/%2f}
       MINIO_ENDPOINT_URL: ${MINIO_ENDPOINT_URL:-http://minio:9000}
       MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT:-http://localhost:9004}
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
-      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-shafaq-media}
+      MINIO_BUCKET_NAME: ${MINIO_BUCKET_NAME:-vesper-media}
       MINIO_PRESIGN_TTL_SECS: ${MINIO_PRESIGN_TTL_SECS:-900}
       WORKER_URL: ${WORKER_URL:-http://worker-python:8090}
     ports:
@@ -138,6 +140,6 @@ services:
       retries: 5
 
 volumes:
-  shafaq_v3_mongo:
-  shafaq_v3_rabbitmq:
-  shafaq_v3_minio:
+  vesper_v3_mongo:
+  vesper_v3_rabbitmq:
+  vesper_v3_minio:

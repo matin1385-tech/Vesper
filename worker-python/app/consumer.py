@@ -11,7 +11,7 @@ from .logging_ctx import request_id_var
 from .progress_batcher import WatchProgressBatcher
 from .transcoder import process_transcode_job
 
-logger = logging.getLogger("shafaq.consumer")
+logger = logging.getLogger("vesper.consumer")
 
 
 class AsyncRabbitConsumers:

@@ -11,7 +11,7 @@ import type {
   UserPreferences,
 } from '../types';
 
-const TOKEN_KEY = 'shafaq_v3_token';
+const TOKEN_KEY = 'vesper_v3_token';
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);

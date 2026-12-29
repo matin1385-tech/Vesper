@@ -31,7 +31,7 @@ export const Header: React.FC = () => {
     >
       <Link className="brand" to="/">
         <span className="mark" />
-        Shafaq
+        Vesper
       </Link>
 
       <div className="d-flex align-items-center gap-2">

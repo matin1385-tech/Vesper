@@ -53,7 +53,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStoredToken(res.token);
       setUser(res.user);
       queryClient.invalidateQueries();
-      showToast(`Welcome to Shafaq, ${res.user.username}.`);
+      showToast(`Welcome to Vesper, ${res.user.username}.`);
     },
     [queryClient, showToast]
   );

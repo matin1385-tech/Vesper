@@ -20,7 +20,7 @@ pub async fn health_check(State(state): State<Arc<AppState>>) -> impl IntoRespon
         status,
         Json(json!({
             "status": if mongo_ok && mq_ok && minio_ok { "ok" } else { "degraded" },
-            "service": "shafaq-rust-api-v3",
+            "service": "vesper-rust-api-v3",
             "mongodb": mongo_ok,
             "rabbitmq": mq_ok,
             "minio": minio_ok,

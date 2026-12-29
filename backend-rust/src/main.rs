@@ -145,7 +145,7 @@ async fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "shafaq_backend=info".into()),
+                .unwrap_or_else(|_| "vesper_backend=info".into()),
         )
         .init();
 
@@ -211,7 +211,7 @@ async fn main() {
         .layer(CorsLayer::permissive())
         .with_state(state);
 
-    info!("Shafaq v3.0 Rust API listening on http://{addr}");
+    info!("Vesper v3.0 Rust API listening on http://{addr}");
     let listener = tokio::net::TcpListener::bind(addr)
         .await
         .expect("Failed to bind TCP listener");

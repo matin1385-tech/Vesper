@@ -21,7 +21,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY --from=builder /app/target/release/shafaq-backend /usr/local/bin/shafaq-backend
+COPY --from=builder /app/target/release/vesper-backend /usr/local/bin/vesper-backend
 
 EXPOSE 8080
-CMD ["shafaq-backend"]
+CMD ["vesper-backend"]

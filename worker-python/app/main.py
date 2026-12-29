@@ -15,7 +15,7 @@ from .progress_batcher import WatchProgressBatcher
 from .seeder import run_startup_init
 
 setup_logging()
-logger = logging.getLogger("shafaq.worker")
+logger = logging.getLogger("vesper.worker")
 
 mongo_client = MongoClient(config.MONGO_URI)
 db = mongo_client[config.MONGO_DB_NAME]
@@ -28,14 +28,14 @@ async def lifespan(app: FastAPI):
     run_startup_init(db)
     batcher.start()
     await consumers.start()
-    logger.info("Shafaq v3.0 Python Media & AI Worker ready.")
+    logger.info("Vesper v3.0 Python Media & AI Worker ready.")
     yield
     await consumers.stop()
     await batcher.stop()
     mongo_client.close()
 
 
-app = FastAPI(title="Shafaq v3.0 Media & AI Worker", lifespan=lifespan)
+app = FastAPI(title="Vesper v3.0 Media & AI Worker", lifespan=lifespan)
 
 
 @app.middleware("http")
@@ -63,7 +63,7 @@ def health():
         mongo_ok = False
     return {
         "status": "ok" if mongo_ok and consumers.connected else "degraded",
-        "service": "shafaq-python-worker-v3",
+        "service": "vesper-python-worker-v3",
         "mongodb": mongo_ok,
         "rabbitmq_consumer": consumers.connected,
     }

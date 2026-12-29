@@ -16,12 +16,12 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const [lowMotion, setLowMotion] = useState<boolean>(() => {
-    const saved = localStorage.getItem('shafaq_low_motion');
+    const saved = localStorage.getItem('vesper_low_motion');
     if (saved !== null) return saved === 'true';
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   });
   const [lang, setLang] = useState<'en' | 'fa'>(() => {
-    const saved = localStorage.getItem('shafaq_lang');
+    const saved = localStorage.getItem('vesper_lang');
     return saved === 'fa' ? 'fa' : 'en';
   });
   const [chatOpen, setChatOpen] = useState(false);
@@ -37,13 +37,13 @@ export const PreferencesProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   useEffect(() => {
     document.body.classList.toggle('low-motion', lowMotion);
-    localStorage.setItem('shafaq_low_motion', String(lowMotion));
+    localStorage.setItem('vesper_low_motion', String(lowMotion));
   }, [lowMotion]);
 
   useEffect(() => {
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
     document.documentElement.lang = lang;
-    localStorage.setItem('shafaq_lang', lang);
+    localStorage.setItem('vesper_lang', lang);
   }, [lang]);
 
   const toggleLowMotion = useCallback(() => {

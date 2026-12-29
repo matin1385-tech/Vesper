@@ -350,7 +350,7 @@ export const CinemaCanvas: React.FC = () => {
 
       const heads = newsRef.current.length
         ? newsRef.current.map((n) => n.title)
-        : ['Shafaq Cinema', 'Films After Dusk', 'Screening Room'];
+        : ['Vesper Cinema', 'Films After Dusk', 'Screening Room'];
       const line = heads.join('    ✦    ') + '    ✦    ';
 
       g.font = '800 24px Manrope, sans-serif';

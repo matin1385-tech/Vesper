@@ -4,21 +4,21 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 MONGO_URI = os.environ.get("MONGO_URI", "mongodb://mongodb:27017")
-MONGO_DB_NAME = os.environ.get("MONGO_DB_NAME", "shafaq_v3")
+MONGO_DB_NAME = os.environ.get("MONGO_DB_NAME", "vesper_v3")
 
-RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "amqp://shafaq:shafaq@rabbitmq:5672/%2f")
-MAIN_EXCHANGE = "shafaq.direct"
-DLX_EXCHANGE = "shafaq.dlx"
-DLQ_QUEUE = "shafaq.dlq"
-TRANSCODE_QUEUE = "shafaq.transcode"
-PROGRESS_QUEUE = "shafaq.watch_progress"
-EVENTS_QUEUE = "shafaq.events"
+RABBITMQ_URL = os.environ.get("RABBITMQ_URL", "amqp://vesper:vesper@rabbitmq:5672/%2f")
+MAIN_EXCHANGE = "vesper.direct"
+DLX_EXCHANGE = "vesper.dlx"
+DLQ_QUEUE = "vesper.dlq"
+TRANSCODE_QUEUE = "vesper.transcode"
+PROGRESS_QUEUE = "vesper.watch_progress"
+EVENTS_QUEUE = "vesper.events"
 
 MINIO_ENDPOINT_URL = os.environ.get("MINIO_ENDPOINT_URL", "http://minio:9000").rstrip("/")
 MINIO_PUBLIC_ENDPOINT = os.environ.get("MINIO_PUBLIC_ENDPOINT", "http://localhost:9004").rstrip("/")
 MINIO_ROOT_USER = os.environ.get("MINIO_ROOT_USER", "minioadmin")
 MINIO_ROOT_PASSWORD = os.environ.get("MINIO_ROOT_PASSWORD", "minioadmin")
-MINIO_BUCKET_NAME = os.environ.get("MINIO_BUCKET_NAME", "shafaq-media")
+MINIO_BUCKET_NAME = os.environ.get("MINIO_BUCKET_NAME", "vesper-media")
 
 AUTO_SEED_FROM_SQLITE = os.environ.get("AUTO_SEED_FROM_SQLITE", "true").lower() in ("1", "true", "yes")
 ENABLE_SAMPLE_HLS_SEED = os.environ.get("ENABLE_SAMPLE_HLS_SEED", "true").lower() in ("1", "true", "yes")

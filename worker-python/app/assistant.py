@@ -168,7 +168,7 @@ async def stream_assistant_sse(db: Database, query: str) -> AsyncIterator[str]:
                             {
                                 "role": "system",
                                 "content": (
-                                    "You are Shafaq's concise cinema curator. Recommend from these matching "
+                                    "You are Vesper's concise cinema curator. Recommend from these matching "
                                     f"titles in 2 short sentences: {catalog_ctx or 'general catalog'}."
                                 ),
                             },
@@ -201,7 +201,7 @@ async def stream_assistant_sse(db: Database, query: str) -> AsyncIterator[str]:
         elif theme:
             reply = f"For {theme} after dusk, these titles from our screening room fit right in:"
         else:
-            reply = "Here are the closest picks from Shafaq's catalog for tonight:"
+            reply = "Here are the closest picks from Vesper's catalog for tonight:"
 
     # Stream tokens smoothly so the UI renders progressive replies
     for word in reply.split(" "):

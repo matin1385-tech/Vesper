@@ -18,7 +18,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Self {
-        let minio_bucket = env::var("MINIO_BUCKET_NAME").unwrap_or_else(|_| "shafaq-media".into());
+        let minio_bucket = env::var("MINIO_BUCKET_NAME").unwrap_or_else(|_| "vesper-media".into());
         let minio_public_endpoint = env::var("MINIO_PUBLIC_ENDPOINT")
             .unwrap_or_else(|_| "http://localhost:9004".into())
             .trim_end_matches('/')
@@ -30,9 +30,9 @@ impl Config {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(8080),
             mongo_uri: env::var("MONGO_URI").unwrap_or_else(|_| "mongodb://mongodb:27017".into()),
-            mongo_db_name: env::var("MONGO_DB_NAME").unwrap_or_else(|_| "shafaq_v3".into()),
+            mongo_db_name: env::var("MONGO_DB_NAME").unwrap_or_else(|_| "vesper_v3".into()),
             rabbitmq_url: env::var("RABBITMQ_URL")
-                .unwrap_or_else(|_| "amqp://shafaq:shafaq@rabbitmq:5672/%2f".into()),
+                .unwrap_or_else(|_| "amqp://vesper:vesper@rabbitmq:5672/%2f".into()),
             minio_endpoint: env::var("MINIO_ENDPOINT_URL")
                 .unwrap_or_else(|_| "http://minio:9000".into())
                 .trim_end_matches('/')
@@ -47,7 +47,7 @@ impl Config {
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(900),
             jwt_secret: env::var("JWT_SECRET")
-                .unwrap_or_else(|_| "shafaq-v3-super-secret-change-in-production".into()),
+                .unwrap_or_else(|_| "vesper-v3-super-secret-change-in-production".into()),
             worker_url: env::var("WORKER_URL")
                 .unwrap_or_else(|_| "http://worker-python:8090".into())
                 .trim_end_matches('/')

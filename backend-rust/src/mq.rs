@@ -10,13 +10,13 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use tracing::{info, warn};
 
-pub const MAIN_EXCHANGE: &str = "shafaq.direct";
-pub const DLX_EXCHANGE: &str = "shafaq.dlx";
-pub const DLQ_QUEUE: &str = "shafaq.dlq";
+pub const MAIN_EXCHANGE: &str = "vesper.direct";
+pub const DLX_EXCHANGE: &str = "vesper.dlx";
+pub const DLQ_QUEUE: &str = "vesper.dlq";
 
-pub const TRANSCODE_QUEUE: &str = "shafaq.transcode";
-pub const PROGRESS_QUEUE: &str = "shafaq.watch_progress";
-pub const EVENTS_QUEUE: &str = "shafaq.events";
+pub const TRANSCODE_QUEUE: &str = "vesper.transcode";
+pub const PROGRESS_QUEUE: &str = "vesper.watch_progress";
+pub const EVENTS_QUEUE: &str = "vesper.events";
 
 pub const RK_TRANSCODE: &str = "media.transcode";
 pub const RK_PROGRESS: &str = "playback.progress";

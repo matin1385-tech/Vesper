@@ -1,4 +1,4 @@
-"""End-to-end verification for Shafaq v3.0:
+"""End-to-end verification for Vesper v3.0:
 React/Nginx (:8000) -> Rust Axum API -> MongoDB + MinIO (Presigned HLS) + RabbitMQ (DLX/DLQ) -> Python FFmpeg & AI Worker.
 """
 
@@ -49,7 +49,7 @@ def main():
 
     # 2. Frontend React SPA served
     status, html, _ = req("GET", "/")
-    assert status == 200 and "Shafaq" in html
+    assert status == 200 and "Vesper" in html
     print("[PASS] 2. Frontend React SPA served at /")
 
     # 3. Movies & Series filtering + sorting
@@ -82,7 +82,7 @@ def main():
     # 6. Auth + Preferences + X-Request-ID correlation
     suffix = uuid.uuid4().hex[:8]
     username = f"v3_{suffix}"
-    email = f"v3_{suffix}@shafaq.test"
+    email = f"v3_{suffix}@vesper.test"
     password = "TwilightPassword123!"
     reg_trace = f"reg-{suffix}"
 
@@ -160,7 +160,7 @@ def main():
     assert matched_log, f"X-Request-ID '{reg_trace}' not found in activity_logs"
     print(f"[PASS] 10. End-to-end X-Request-ID correlation verified across Rust -> RabbitMQ -> Python -> MongoDB ({reg_trace})")
 
-    print("\nALL 10 SHAFAQ v3.0 END-TO-END CHECKS PASSED!")
+    print("\nALL 10 VESPER v3.0 END-TO-END CHECKS PASSED!")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={{ message, showToast, clearToast }}>
       {children}
       {message && (
-        <div className="shafaq-toast glass" role="status" aria-live="polite">
+        <div className="vesper-toast glass" role="status" aria-live="polite">
           <div className="d-flex align-items-center justify-content-between p-3 gap-2">
             <div className="fw-bold">{message}</div>
             <button type="button" className="btn-close" aria-label="Close" onClick={clearToast} />

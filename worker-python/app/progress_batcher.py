@@ -8,7 +8,7 @@ from pymongo.database import Database
 
 from . import config
 
-logger = logging.getLogger("shafaq.progress_batcher")
+logger = logging.getLogger("vesper.progress_batcher")
 
 
 class WatchProgressBatcher:

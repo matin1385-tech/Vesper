@@ -12,7 +12,7 @@ from pymongo.database import Database
 
 from . import config
 
-logger = logging.getLogger("shafaq.transcoder")
+logger = logging.getLogger("vesper.transcoder")
 
 MAX_PREVIEW_BYTES = 500_000  # Strict <500KB target for Screening Room muted teasers
 
@@ -202,7 +202,7 @@ def process_transcode_job(db: Database, job: dict):
 
     s3 = get_s3_client()
     try:
-        with tempfile.TemporaryDirectory(prefix="shafaq_tx_") as tmp:
+        with tempfile.TemporaryDirectory(prefix="vesper_tx_") as tmp:
             tmp_dir = Path(tmp)
             raw_path = tmp_dir / "source.mp4"
             obj = s3.get_object(Bucket=config.MINIO_BUCKET_NAME, Key=raw_video_key)

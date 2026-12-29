@@ -19,7 +19,7 @@ from .transcoder import (
     upload_hls_tree,
 )
 
-logger = logging.getLogger("shafaq.seeder")
+logger = logging.getLogger("vesper.seeder")
 
 SERIES_TITLES = {
     "Breaking Bad": [
@@ -78,7 +78,7 @@ def ensure_minio_bucket():
 
 def _generate_sample_cinema_hls_and_preview(s3, media_id: str, title: str, kind: str = "movie") -> tuple[str, str]:
     """Creates a clean 6s twilight demo clip using FFmpeg, transcodes to multi-bitrate HLS + <500KB 5s preview."""
-    with tempfile.TemporaryDirectory(prefix="shafaq_demo_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="vesper_demo_") as tmp:
         tmp_dir = Path(tmp)
         raw_mp4 = tmp_dir / "demo.mp4"
         subprocess.run(
@@ -344,7 +344,7 @@ def seed_news(db: Database):
             "Dec 10",
             "Festivals",
             [
-                "Shafaq's winter screening room kicks off with Gotham's finest crime-thriller and a retrospective on neo-noir cinema.",
+                "Vesper's winter screening room kicks off with Gotham's finest crime-thriller and a retrospective on neo-noir cinema.",
                 "Save it to your watchlist or ask the Film Assistant for similar dark thrillers.",
             ],
         ),
