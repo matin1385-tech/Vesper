@@ -15,7 +15,9 @@ export const MovieCard: React.FC<MovieCardProps> = ({ movie, removeMode = false 
   const toggleMutation = useToggleWatchlistMutation();
   const cardRef = useRef<HTMLElement | null>(null);
 
-  const saved = Boolean(movie.in_watchlist) || watchlist.some((w) => w.id === movie.id);
+  const saved =
+    Boolean(movie.in_watchlist) ||
+    watchlist.some((w) => w.slug === movie.slug || w.id === movie.id);
 
   const handleMove = (e: React.PointerEvent<HTMLElement>) => {
     if (lowMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;

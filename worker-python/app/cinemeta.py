@@ -162,7 +162,7 @@ def _normalize_item(meta: dict[str, Any], default_type: str = "movie", include_e
             seasons_count = 1
 
     return {
-        "id": imdb_id,
+        "id": slug,
         "slug": slug,
         "title": title,
         "media_type": mtype,

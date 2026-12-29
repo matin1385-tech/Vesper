@@ -12,7 +12,10 @@ use crate::{
     middleware::RequestId,
     models::{MovieDoc, MovieResponse, WatchlistDoc},
     mq::RK_EVENT,
-    routes::{err, movie_to_response, require_user, ApiError, AppState},
+    routes::{
+        discover::{ensure_cinemeta_movie_doc, parse_cinemeta_slug},
+        err, movie_to_response, require_user, ApiError, AppState,
+    },
 };
 
 pub async fn get_watchlist(
@@ -66,16 +69,21 @@ pub async fn add_to_watchlist(
     Path(movie_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let user = require_user(&headers, &state)?;
-    let oid = ObjectId::parse_str(&movie_id)
-        .map_err(|_| err(StatusCode::NOT_FOUND, "Title not found"))?;
 
-    let movie = state
-        .db
-        .collection::<MovieDoc>("movies")
-        .find_one(doc! { "_id": oid })
-        .await
-        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Title not found"))?;
+    let movie = if parse_cinemeta_slug(&movie_id).is_some() {
+        ensure_cinemeta_movie_doc(&state, &req_id, &movie_id).await?
+    } else {
+        let oid = ObjectId::parse_str(&movie_id)
+            .map_err(|_| err(StatusCode::NOT_FOUND, "Title not found"))?;
+        state
+            .db
+            .collection::<MovieDoc>("movies")
+            .find_one(doc! { "_id": oid })
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, "Title not found"))?
+    };
+    let oid = movie.id.unwrap_or_else(ObjectId::new);
 
     let wl = state.db.collection::<WatchlistDoc>("watchlists");
     let created = if wl
@@ -127,8 +135,27 @@ pub async fn remove_from_watchlist(
     Path(movie_id): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let user = require_user(&headers, &state)?;
-    let oid = ObjectId::parse_str(&movie_id)
-        .map_err(|_| err(StatusCode::NOT_FOUND, "Title not found"))?;
+    let oid = if parse_cinemeta_slug(&movie_id).is_some() {
+        match state
+            .db
+            .collection::<MovieDoc>("movies")
+            .find_one(doc! { "slug": &movie_id })
+            .await
+            .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        {
+            Some(m) => m.id.unwrap_or_else(ObjectId::new),
+            None => {
+                return Ok(Json(json!({
+                    "saved": false,
+                    "removed": false,
+                    "movie_id": movie_id,
+                })));
+            }
+        }
+    } else {
+        ObjectId::parse_str(&movie_id)
+            .map_err(|_| err(StatusCode::NOT_FOUND, "Title not found"))?
+    };
 
     let res = state
         .db

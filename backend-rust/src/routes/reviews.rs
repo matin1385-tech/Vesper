@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Extension, Path, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
@@ -8,9 +8,10 @@ use mongodb::bson::{doc, oid::ObjectId, DateTime as BsonDateTime};
 use std::sync::Arc;
 
 use crate::{
+    middleware::RequestId,
     models::{CreateReviewRequest, ReviewDoc, ReviewResponse},
     routes::{
-        discover::parse_cinemeta_slug,
+        discover::{ensure_cinemeta_movie_doc, parse_cinemeta_slug},
         err, find_movie_by_slug_or_id, require_user, ApiError, AppState,
     },
 };
@@ -19,10 +20,11 @@ pub async fn list_reviews(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
 ) -> Result<Json<Vec<ReviewResponse>>, ApiError> {
-    if parse_cinemeta_slug(&slug).is_some() {
-        return Ok(Json(vec![]));
-    }
-    let movie = find_movie_by_slug_or_id(&state.db, &slug).await?;
+    let movie = match find_movie_by_slug_or_id(&state.db, &slug).await {
+        Ok(m) => m,
+        Err(_) if parse_cinemeta_slug(&slug).is_some() => return Ok(Json(vec![])),
+        Err(e) => return Err(e),
+    };
     let oid = movie.id.unwrap_or_else(ObjectId::new);
 
     let cur = state
@@ -54,12 +56,17 @@ pub async fn list_reviews(
 
 pub async fn upsert_review(
     State(state): State<Arc<AppState>>,
+    Extension(RequestId(req_id)): Extension<RequestId>,
     headers: HeaderMap,
     Path(slug): Path<String>,
     Json(payload): Json<CreateReviewRequest>,
 ) -> Result<(StatusCode, Json<ReviewResponse>), ApiError> {
     let user = require_user(&headers, &state)?;
-    let movie = find_movie_by_slug_or_id(&state.db, &slug).await?;
+    let movie = if parse_cinemeta_slug(&slug).is_some() {
+        ensure_cinemeta_movie_doc(&state, &req_id, &slug).await?
+    } else {
+        find_movie_by_slug_or_id(&state.db, &slug).await?
+    };
     let oid = movie.id.unwrap_or_else(ObjectId::new);
 
     if !(1..=10).contains(&payload.rating) {

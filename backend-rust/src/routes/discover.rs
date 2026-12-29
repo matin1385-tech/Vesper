@@ -3,6 +3,7 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use mongodb::bson::{doc, DateTime as BsonDateTime};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use std::time::Duration;
 
 use crate::{
     middleware::{RequestId, REQUEST_ID_HEADER},
+    models::MovieDoc,
     routes::{err, ApiError, AppState},
 };
 
@@ -85,6 +87,82 @@ pub async fn fetch_live_meta_json(
     }
 
     Ok(body)
+}
+
+/// Lazily materializes a lightweight MovieDoc in MongoDB for a live Cinemeta title ONLY when
+/// the user saves it to Watchlist or writes a Review (stores direct CDN URLs, zero MinIO downloads).
+pub async fn ensure_cinemeta_movie_doc(
+    state: &AppState,
+    req_id: &str,
+    slug: &str,
+) -> Result<MovieDoc, ApiError> {
+    let col = state.db.collection::<MovieDoc>("movies");
+    if let Some(existing) = col
+        .find_one(doc! { "slug": slug })
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        return Ok(existing);
+    }
+
+    let (media_type, imdb_id) = parse_cinemeta_slug(slug)
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "Title not found"))?;
+    let meta = fetch_live_meta_json(state, req_id, media_type, imdb_id).await?;
+
+    let get_str = |k: &str| meta.get(k).and_then(|v| v.as_str()).map(str::to_string);
+    let get_vec = |k: &str| -> Vec<String> {
+        meta.get(k)
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let now = BsonDateTime::now();
+    let new_doc = MovieDoc {
+        id: None,
+        slug: slug.to_string(),
+        title: get_str("title").unwrap_or_else(|| imdb_id.to_string()),
+        media_type: media_type.to_string(),
+        description: get_str("description").unwrap_or_default(),
+        release_year: meta
+            .get("release_year")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(2024) as i32,
+        genres: get_vec("genres"),
+        rating: meta.get("rating").and_then(|v| v.as_f64()),
+        duration_sec: meta
+            .get("duration_sec")
+            .and_then(|v| v.as_i64())
+            .map(|n| n as i32),
+        poster_key: get_str("poster_url"),
+        backdrop_key: get_str("backdrop_url"),
+        trailer_url: get_str("trailer_url"),
+        raw_video_key: None,
+        hls_master_key: None,
+        hls_key_hex: None,
+        preview_clip_key: None,
+        media_status: "ready".into(),
+        transcode_job_id: None,
+        actors: get_vec("actors"),
+        directors: get_vec("directors"),
+        seasons_count: meta
+            .get("seasons_count")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(0) as i32,
+        featured: false,
+        created_at: Some(now),
+        updated_at: Some(now),
+    };
+
+    let _ = col.insert_one(&new_doc).await;
+    col.find_one(doc! { "slug": slug })
+        .await
+        .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR, "Failed to materialize title"))
 }
 
 /// Live on-demand movie/series catalog powered by keyless Stremio Cinemeta (zero DB writes).

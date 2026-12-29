@@ -1,22 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useDiscoverCatalogQuery, useMoviesQuery } from '../api/queries';
+import { useDiscoverCatalogQuery } from '../api/queries';
 import { ContinueWatchingRow } from '../components/ContinueWatchingRow';
 import { FilterBar } from '../components/FilterBar';
 import { MovieCard } from '../components/MovieCard';
 import type { Movie, MovieFilters } from '../types';
 
-function mergeUniqueMovies(local: Movie[], live: Movie[]): Movie[] {
-  const seenKey = new Set<string>();
-  const out: Movie[] = [];
-  for (const m of [...local, ...live]) {
-    const key = `${m.media_type}:${m.title.trim().toLowerCase()}`;
-    if (seenKey.has(key)) continue;
-    seenKey.add(key);
-    out.push(m);
-  }
-  return out;
-}
+const BASE_GENRES = [
+  'Action',
+  'Adventure',
+  'Animation',
+  'Comedy',
+  'Crime',
+  'Drama',
+  'Fantasy',
+  'Horror',
+  'Mystery',
+  'Romance',
+  'Sci-Fi',
+  'Thriller',
+];
 
 function groupShelves(movies: Movie[]): [string, Movie[]][] {
   const buckets = new Map<string, Movie[]>();
@@ -42,7 +45,7 @@ export const HomePage: React.FC = () => {
   });
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [liveSkip, setLiveSkip] = useState(0);
-  const [accumulatedLive, setAccumulatedLive] = useState<Movie[]>([]);
+  const [accumulated, setAccumulated] = useState<Movie[]>([]);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -52,10 +55,9 @@ export const HomePage: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [filters.q]);
 
-  // Reset pagination whenever live query parameters change
   useEffect(() => {
     setLiveSkip(0);
-    setAccumulatedLive([]);
+    setAccumulated([]);
   }, [debouncedQuery, filters.genre, filters.media_type, filters.sort]);
 
   const liveFeed: 'top' | 'imdbRating' | 'year' =
@@ -63,12 +65,18 @@ export const HomePage: React.FC = () => {
   const liveMediaType: 'all' | 'movie' | 'series' =
     filters.media_type === 'movie' || filters.media_type === 'series' ? filters.media_type : 'all';
 
-  const { data: allLocalMovies = [] } = useMoviesQuery();
-  const { data: filteredLocalMovies = [], isLoading: localLoading } = useMoviesQuery(filters);
+  // Top featured movie for Hero banner (always cached)
+  const { data: heroCatalog } = useDiscoverCatalogQuery({
+    media_type: 'movie',
+    feed: 'top',
+    skip: 0,
+    limit: 10,
+  });
+
   const {
     data: liveData,
-    isLoading: liveLoading,
-    isFetching: liveFetching,
+    isLoading,
+    isFetching,
   } = useDiscoverCatalogQuery({
     media_type: liveMediaType,
     feed: liveFeed,
@@ -80,7 +88,7 @@ export const HomePage: React.FC = () => {
 
   useEffect(() => {
     if (!liveData?.items) return;
-    setAccumulatedLive((prev) => {
+    setAccumulated((prev) => {
       if (liveSkip === 0) return liveData.items;
       const seen = new Set(prev.map((m) => m.slug));
       const merged = [...prev];
@@ -97,10 +105,10 @@ export const HomePage: React.FC = () => {
   // Automatic infinite scroll — loads next batch seamlessly without clicking any button
   useEffect(() => {
     const sentinel = loadMoreRef.current;
-    if (!sentinel || !liveData?.has_more || liveFetching) return;
+    if (!sentinel || !liveData?.has_more || isFetching) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting && !liveFetching && liveData?.has_more) {
+        if (entries[0]?.isIntersecting && !isFetching && liveData?.has_more) {
           setLiveSkip((prev) => prev + 50);
         }
       },
@@ -108,57 +116,38 @@ export const HomePage: React.FC = () => {
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [liveData?.has_more, liveFetching]);
+  }, [liveData?.has_more, isFetching]);
 
-  const featured = useMemo(
-    () => allLocalMovies.find((m) => m.featured) ?? allLocalMovies[0] ?? null,
-    [allLocalMovies]
-  );
+  const featured = useMemo(() => {
+    const pool = heroCatalog?.items ?? accumulated;
+    return pool.find((m) => m.backdrop_url && m.description) ?? pool[0] ?? null;
+  }, [heroCatalog, accumulated]);
 
-  // Filter live items by client-side year/rating constraints if set
-  const filteredLive = useMemo(() => {
+  const movies = useMemo(() => {
     const ymin = filters.year_min ? Number(filters.year_min) : null;
     const rmin = filters.rating_min ? Number(filters.rating_min) : null;
-    return accumulatedLive.filter((m) => {
+    const filtered = accumulated.filter((m) => {
       if (ymin && m.release_year < ymin) return false;
       if (rmin && (m.rating == null || m.rating < rmin)) return false;
       return true;
     });
-  }, [accumulatedLive, filters.year_min, filters.rating_min]);
-
-  const unifiedMovies = useMemo(() => {
-    const merged = mergeUniqueMovies(filteredLocalMovies, filteredLive);
     if (filters.sort === 'title') {
-      return [...merged].sort((a, b) => a.title.localeCompare(b.title));
+      return [...filtered].sort((a, b) => a.title.localeCompare(b.title));
     }
     if (filters.sort === 'rating') {
-      return [...merged].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+      return [...filtered].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
     }
     if (filters.sort === 'year') {
-      return [...merged].sort((a, b) => b.release_year - a.release_year);
+      return [...filtered].sort((a, b) => b.release_year - a.release_year);
     }
-    return merged;
-  }, [filteredLocalMovies, filteredLive, filters.sort]);
+    return filtered;
+  }, [accumulated, filters.year_min, filters.rating_min, filters.sort]);
 
   const allGenres = useMemo(() => {
-    const set = new Set<string>([
-      'Action',
-      'Adventure',
-      'Animation',
-      'Comedy',
-      'Crime',
-      'Drama',
-      'Fantasy',
-      'Horror',
-      'Mystery',
-      'Romance',
-      'Sci-Fi',
-      'Thriller',
-    ]);
-    allLocalMovies.forEach((m) => m.genres.forEach((g) => set.add(g)));
-    accumulatedLive.forEach((m) => m.genres.forEach((g) => set.add(g)));
+    const set = new Set<string>(BASE_GENRES);
+    accumulated.forEach((m) => m.genres.forEach((g) => set.add(g)));
     return Array.from(set).sort();
-  }, [allLocalMovies, accumulatedLive]);
+  }, [accumulated]);
 
   const hasActiveFilters = Boolean(
     filters.q?.trim() ||
@@ -169,8 +158,7 @@ export const HomePage: React.FC = () => {
       (filters.sort && filters.sort !== 'featured')
   );
 
-  const shelves = useMemo(() => groupShelves(unifiedMovies), [unifiedMovies]);
-  const isInitialLoading = localLoading && liveLoading && unifiedMovies.length === 0;
+  const shelves = useMemo(() => groupShelves(movies), [movies]);
 
   return (
     <section>
@@ -189,13 +177,12 @@ export const HomePage: React.FC = () => {
                 {g}
               </span>
             ))}
-            {featured.has_hls && <span className="chip score">HLS Ready</span>}
           </div>
           <h1>{featured.title}</h1>
           <p className="col-md-6">{featured.description}</p>
           <div className="d-flex flex-wrap gap-2">
             <Link className="btn-x sun" to={`/watch/${featured.slug}`}>
-              ▶ Watch now
+              ▶ Watch trailer
             </Link>
             <Link className="btn-x sea" to={`/movie/${featured.slug}`}>
               Details
@@ -208,23 +195,23 @@ export const HomePage: React.FC = () => {
 
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <h2 className="h4 mb-0">All films and series</h2>
-        <span className="chip">{unifiedMovies.length} titles · Live catalog</span>
+        <span className="chip">{movies.length} titles · Cinemeta Live</span>
       </div>
 
       <FilterBar filters={filters} genres={allGenres} onChange={setFilters} />
 
-      {isInitialLoading ? (
+      {isLoading && movies.length === 0 ? (
         <div className="glass text-center p-5">
           <p className="mb-0">Loading films after dusk…</p>
         </div>
-      ) : unifiedMovies.length === 0 ? (
+      ) : movies.length === 0 ? (
         <div className="glass text-center p-5">
           <h3 className="h5">No matching titles</h3>
           <p className="mb-0">Try widening your genre, year, or rating filters.</p>
         </div>
       ) : hasActiveFilters ? (
         <div className="cards">
-          {unifiedMovies.map((m) => (
+          {movies.map((m) => (
             <MovieCard key={m.slug} movie={m} />
           ))}
         </div>
@@ -258,7 +245,7 @@ export const HomePage: React.FC = () => {
 
           <h3 className="h5 mt-4 mb-3">Explore everything</h3>
           <div className="cards">
-            {unifiedMovies.map((m) => (
+            {movies.map((m) => (
               <MovieCard key={m.slug} movie={m} />
             ))}
           </div>
@@ -266,7 +253,7 @@ export const HomePage: React.FC = () => {
       )}
 
       <div ref={loadMoreRef} className="text-center py-4">
-        {liveFetching && <span className="chip">Loading more titles…</span>}
+        {isFetching && <span className="chip">Loading more titles…</span>}
       </div>
     </section>
   );

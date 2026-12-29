@@ -1,9 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
 import {
   useDiscoverCatalogQuery,
-  useMoviesQuery,
   useToggleWatchlistMutation,
   useWatchlistQuery,
 } from '../api/queries';
@@ -12,49 +11,29 @@ import type { Movie } from '../types';
 const KX = [-6, 5, -4, 6, -5, 4, -6, 5];
 const KY = [3, -5, 4, -3, 5, -4, 3, -5];
 
-function mergeUniqueMovies(local: Movie[], live: Movie[]): Movie[] {
-  const seenKey = new Set<string>();
-  const out: Movie[] = [];
-  for (const m of [...local, ...live]) {
-    const key = `${m.media_type}:${m.title.trim().toLowerCase()}`;
-    if (seenKey.has(key)) continue;
-    seenKey.add(key);
-    out.push(m);
-  }
-  return out;
-}
-
 /**
  * Screening Room:
- * - Unified Library + Live Global Movies & Series with automatic infinite scroll
+ * - 100% Live Cinemeta Global Catalog (movies + series) with automatic infinite scroll
  * - Desktop: Real-time cursor flashlight spotlight + hover muted trailer playback
  * - Mobile / Touch devices: IntersectionObserver automatically lights up the centered poster
  *   and plays its muted trailer preview.
  */
 export const ScreeningRoomPage: React.FC = () => {
-  const [filterMode, setFilterMode] = useState<'all' | 'movie' | 'series' | 'library'>('all');
+  const [filterMode, setFilterMode] = useState<'all' | 'movie' | 'series'>('all');
   const [liveSkip, setLiveSkip] = useState(0);
-  const [liveItems, setLiveItems] = useState<Movie[]>([]);
+  const [movies, setMovies] = useState<Movie[]>([]);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  const includeLive = filterMode !== 'library';
-  const liveMediaType: 'all' | 'movie' | 'series' =
-    filterMode === 'movie' || filterMode === 'series' ? filterMode : 'all';
-
-  const { data: localMovies = [] } = useMoviesQuery();
-  const { data: liveData, isFetching: liveFetching } = useDiscoverCatalogQuery(
-    {
-      media_type: liveMediaType,
-      feed: 'top',
-      skip: liveSkip,
-      limit: 50,
-    },
-    includeLive
-  );
+  const { data: liveData, isFetching: liveFetching } = useDiscoverCatalogQuery({
+    media_type: filterMode,
+    feed: 'top',
+    skip: liveSkip,
+    limit: 50,
+  });
 
   useEffect(() => {
     if (!liveData?.items) return;
-    setLiveItems((prev) => {
+    setMovies((prev) => {
       if (liveSkip === 0) return liveData.items;
       const seen = new Set(prev.map((m) => m.slug));
       const merged = [...prev];
@@ -71,7 +50,7 @@ export const ScreeningRoomPage: React.FC = () => {
   // Automatic infinite scroll — loads next batch seamlessly without clicking any button
   useEffect(() => {
     const sentinel = loadMoreRef.current;
-    if (!sentinel || !includeLive || !liveData?.has_more || liveFetching) return;
+    if (!sentinel || !liveData?.has_more || liveFetching) return;
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting && !liveFetching && liveData?.has_more) {
@@ -82,16 +61,7 @@ export const ScreeningRoomPage: React.FC = () => {
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [includeLive, liveData?.has_more, liveFetching]);
-
-  const movies = useMemo(() => {
-    if (filterMode === 'library') return localMovies;
-    const filteredLocal =
-      filterMode === 'all'
-        ? localMovies
-        : localMovies.filter((m) => m.media_type === filterMode);
-    return mergeUniqueMovies(filteredLocal, liveItems);
-  }, [filterMode, localMovies, liveItems]);
+  }, [liveData?.has_more, liveFetching]);
 
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
@@ -196,13 +166,14 @@ export const ScreeningRoomPage: React.FC = () => {
   };
 
   const isSaved = selected
-    ? Boolean(selected.in_watchlist) || watchlist.some((w) => w.id === selected.id)
+    ? Boolean(selected.in_watchlist) ||
+      watchlist.some((w) => w.slug === selected.slug || w.id === selected.id)
     : false;
 
-  const switchFilter = (next: 'all' | 'movie' | 'series' | 'library') => {
+  const switchFilter = (next: 'all' | 'movie' | 'series') => {
     setFilterMode(next);
     setLiveSkip(0);
-    setLiveItems([]);
+    setMovies([]);
     setPlayingId(null);
   };
 
@@ -218,20 +189,14 @@ export const ScreeningRoomPage: React.FC = () => {
           </p>
         </div>
         <div className="d-flex flex-wrap align-items-center gap-2">
-          {(['all', 'movie', 'series', 'library'] as const).map((mode) => (
+          {(['all', 'movie', 'series'] as const).map((mode) => (
             <button
               key={mode}
               type="button"
               className={`btn-x${filterMode === mode ? ' sun' : ''}`}
               onClick={() => switchFilter(mode)}
             >
-              {mode === 'all'
-                ? `All (${movies.length})`
-                : mode === 'movie'
-                  ? 'Movies'
-                  : mode === 'series'
-                    ? 'Series'
-                    : 'Library'}
+              {mode === 'all' ? `All (${movies.length})` : mode === 'movie' ? 'Movies' : 'Series'}
             </button>
           ))}
         </div>
@@ -246,11 +211,7 @@ export const ScreeningRoomPage: React.FC = () => {
         {movies.map((m, i) => {
           const isPlaying = playingId === m.slug;
           const trailerPreview = isPlaying ? toTrailerPreviewUrl(m.trailer_url) : '';
-          const badgeLabel = m.trailer_url
-            ? '● Trailer'
-            : m.preview_clip_url
-              ? '● 5s Clip'
-              : '● Teaser';
+          const badgeLabel = m.trailer_url ? '● Trailer' : '● Teaser';
           return (
             <button
               key={m.slug}
@@ -284,7 +245,7 @@ export const ScreeningRoomPage: React.FC = () => {
                 ) : (
                   <span className="p-2">{m.title}</span>
                 )}
-                {isPlaying && trailerPreview ? (
+                {isPlaying && trailerPreview && (
                   <iframe
                     className="clip clip-embed"
                     src={trailerPreview}
@@ -293,18 +254,6 @@ export const ScreeningRoomPage: React.FC = () => {
                     tabIndex={-1}
                     aria-hidden="true"
                   />
-                ) : (
-                  isPlaying &&
-                  m.preview_clip_url && (
-                    <video
-                      className="clip"
-                      src={m.preview_clip_url}
-                      muted
-                      loop
-                      autoPlay
-                      playsInline
-                    />
-                  )
                 )}
                 <i className="bars" />
                 <span className="tag">{badgeLabel}</span>
@@ -350,7 +299,7 @@ export const ScreeningRoomPage: React.FC = () => {
                   {selected.poster_url && (
                     <img className="art" src={selected.poster_url} alt={selected.title} />
                   )}
-                  {selected.trailer_url ? (
+                  {selected.trailer_url && (
                     <iframe
                       className="clip clip-spot"
                       src={toYouTubeEmbedUrl(selected.trailer_url, true)}
@@ -358,17 +307,6 @@ export const ScreeningRoomPage: React.FC = () => {
                       allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                       allowFullScreen
                     />
-                  ) : (
-                    selected.preview_clip_url && (
-                      <video
-                        className="clip"
-                        src={selected.preview_clip_url}
-                        muted
-                        loop
-                        autoPlay
-                        playsInline
-                      />
-                    )
                   )}
                   <i className="bars" />
                   <span className="tag">{selected.trailer_url ? '● Trailer' : '● Teaser'}</span>
@@ -387,23 +325,21 @@ export const ScreeningRoomPage: React.FC = () => {
                 <p>{selected.description}</p>
                 <div className="d-flex flex-wrap gap-2">
                   <Link className="btn-x sun" to={`/watch/${selected.slug}`} onClick={closeSpotlight}>
-                    Watch now
+                    Watch trailer
                   </Link>
                   <Link className="btn-x sea" to={`/movie/${selected.slug}`} onClick={closeSpotlight}>
                     Details
                   </Link>
-                  {!selected.slug.startsWith('cm-') && (
-                    <button
-                      type="button"
-                      className="btn-x"
-                      onClick={() => {
-                        toggleMutation.mutate({ movie: selected, nextSaved: !isSaved });
-                        closeSpotlight();
-                      }}
-                    >
-                      {isSaved ? 'Remove from Watchlist' : 'Add to Watchlist'}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn-x"
+                    onClick={() => {
+                      toggleMutation.mutate({ movie: selected, nextSaved: !isSaved });
+                      closeSpotlight();
+                    }}
+                  >
+                    {isSaved ? 'Remove from Watchlist' : 'Add to Watchlist'}
+                  </button>
                 </div>
               </div>
             </div>
