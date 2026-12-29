@@ -28,7 +28,7 @@ pub struct DiscoverQuery {
 }
 
 fn default_media_type() -> String {
-    "movie".into()
+    "all".into()
 }
 
 fn default_feed() -> String {
@@ -36,7 +36,7 @@ fn default_feed() -> String {
 }
 
 fn default_limit() -> u32 {
-    24
+    50
 }
 
 /// Parses a live Cinemeta slug like `cm-movie-tt0816692` or `cm-series-tt0903747`.

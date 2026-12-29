@@ -117,12 +117,12 @@ async def import_enrich_trailers(payload: EnrichTrailersRequest):
 
 @app.get("/discover/catalog")
 async def discover_catalog(
-    media_type: str = "movie",
+    media_type: str = "all",
     feed: str = "top",
     genre: str | None = None,
     search: str | None = None,
     skip: int = 0,
-    limit: int = 24,
+    limit: int = 50,
 ):
     try:
         return await fetch_discover_catalog(

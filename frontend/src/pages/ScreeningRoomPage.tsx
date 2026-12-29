@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
 import {
@@ -12,28 +12,44 @@ import type { Movie } from '../types';
 const KX = [-6, 5, -4, 6, -5, 4, -6, 5];
 const KY = [3, -5, 4, -3, 5, -4, 3, -5];
 
+function mergeUniqueMovies(local: Movie[], live: Movie[]): Movie[] {
+  const seenKey = new Set<string>();
+  const out: Movie[] = [];
+  for (const m of [...local, ...live]) {
+    const key = `${m.media_type}:${m.title.trim().toLowerCase()}`;
+    if (seenKey.has(key)) continue;
+    seenKey.add(key);
+    out.push(m);
+  }
+  return out;
+}
+
 /**
  * Screening Room:
- * - Desktop: Real-time cursor flashlight spotlight + hover muted 5s preview clip / Ken Burns
+ * - Unified Library + Live Global Movies & Series with automatic infinite scroll
+ * - Desktop: Real-time cursor flashlight spotlight + hover muted trailer playback
  * - Mobile / Touch devices: IntersectionObserver automatically lights up the centered poster
- *   and plays its muted <500KB teaser clip.
+ *   and plays its muted trailer preview.
  */
 export const ScreeningRoomPage: React.FC = () => {
-  const [sourceMode, setSourceMode] = useState<'library' | 'live-movie' | 'live-series'>('library');
-  const [liveFeed, setLiveFeed] = useState<'top' | 'imdbRating' | 'year'>('top');
+  const [filterMode, setFilterMode] = useState<'all' | 'movie' | 'series' | 'library'>('all');
   const [liveSkip, setLiveSkip] = useState(0);
   const [liveItems, setLiveItems] = useState<Movie[]>([]);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
-  const isLive = sourceMode !== 'library';
+  const includeLive = filterMode !== 'library';
+  const liveMediaType: 'all' | 'movie' | 'series' =
+    filterMode === 'movie' || filterMode === 'series' ? filterMode : 'all';
+
   const { data: localMovies = [] } = useMoviesQuery();
   const { data: liveData, isFetching: liveFetching } = useDiscoverCatalogQuery(
     {
-      media_type: sourceMode === 'live-series' ? 'series' : 'movie',
-      feed: liveFeed,
+      media_type: liveMediaType,
+      feed: 'top',
       skip: liveSkip,
-      limit: 24,
+      limit: 50,
     },
-    isLive
+    includeLive
   );
 
   useEffect(() => {
@@ -52,7 +68,31 @@ export const ScreeningRoomPage: React.FC = () => {
     });
   }, [liveData, liveSkip]);
 
-  const movies = isLive ? liveItems : localMovies;
+  // Automatic infinite scroll — loads next batch seamlessly without clicking any button
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !includeLive || !liveData?.has_more || liveFetching) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !liveFetching && liveData?.has_more) {
+          setLiveSkip((prev) => prev + 50);
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [includeLive, liveData?.has_more, liveFetching]);
+
+  const movies = useMemo(() => {
+    if (filterMode === 'library') return localMovies;
+    const filteredLocal =
+      filterMode === 'all'
+        ? localMovies
+        : localMovies.filter((m) => m.media_type === filterMode);
+    return mergeUniqueMovies(filteredLocal, liveItems);
+  }, [filterMode, localMovies, liveItems]);
+
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
 
@@ -159,9 +199,16 @@ export const ScreeningRoomPage: React.FC = () => {
     ? Boolean(selected.in_watchlist) || watchlist.some((w) => w.id === selected.id)
     : false;
 
+  const switchFilter = (next: 'all' | 'movie' | 'series' | 'library') => {
+    setFilterMode(next);
+    setLiveSkip(0);
+    setLiveItems([]);
+    setPlayingId(null);
+  };
+
   return (
     <section>
-      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+      <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
         <div>
           <h1 className="h2 mb-1">Screening room</h1>
           <p className="mb-0">
@@ -170,64 +217,25 @@ export const ScreeningRoomPage: React.FC = () => {
               : 'Hover over any poster to play its trailer. Click one to open it.'}
           </p>
         </div>
-        <div className="d-flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={`btn-x${sourceMode === 'library' ? ' sun' : ''}`}
-            onClick={() => {
-              setSourceMode('library');
-              setPlayingId(null);
-            }}
-          >
-            Library
-          </button>
-          <button
-            type="button"
-            className={`btn-x${sourceMode === 'live-movie' ? ' sun' : ''}`}
-            onClick={() => {
-              setSourceMode('live-movie');
-              setLiveSkip(0);
-              setLiveItems([]);
-              setPlayingId(null);
-            }}
-          >
-            Live Movies
-          </button>
-          <button
-            type="button"
-            className={`btn-x${sourceMode === 'live-series' ? ' sun' : ''}`}
-            onClick={() => {
-              setSourceMode('live-series');
-              setLiveSkip(0);
-              setLiveItems([]);
-              setPlayingId(null);
-            }}
-          >
-            Live Series
-          </button>
-        </div>
-      </div>
-
-      {isLive && (
-        <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
-          {(['top', 'imdbRating', 'year'] as const).map((feedKey) => (
+        <div className="d-flex flex-wrap align-items-center gap-2">
+          {(['all', 'movie', 'series', 'library'] as const).map((mode) => (
             <button
-              key={feedKey}
+              key={mode}
               type="button"
-              className={`btn-x${liveFeed === feedKey ? ' sea' : ''}`}
-              onClick={() => {
-                setLiveFeed(feedKey);
-                setLiveSkip(0);
-                setLiveItems([]);
-                setPlayingId(null);
-              }}
+              className={`btn-x${filterMode === mode ? ' sun' : ''}`}
+              onClick={() => switchFilter(mode)}
             >
-              {feedKey === 'top' ? 'Popular' : feedKey === 'imdbRating' ? 'Top IMDb' : 'New'}
+              {mode === 'all'
+                ? `All (${movies.length})`
+                : mode === 'movie'
+                  ? 'Movies'
+                  : mode === 'series'
+                    ? 'Series'
+                    : 'Library'}
             </button>
           ))}
-          <span className="chip ms-auto">Live · 0 DB storage</span>
         </div>
-      )}
+      </div>
 
       <div
         className="room"
@@ -236,7 +244,7 @@ export const ScreeningRoomPage: React.FC = () => {
         onPointerLeave={handleRoomPointerLeave}
       >
         {movies.map((m, i) => {
-          const isPlaying = playingId === m.id;
+          const isPlaying = playingId === m.slug;
           const trailerPreview = isPlaying ? toTrailerPreviewUrl(m.trailer_url) : '';
           const badgeLabel = m.trailer_url
             ? '● Trailer'
@@ -245,20 +253,20 @@ export const ScreeningRoomPage: React.FC = () => {
               : '● Teaser';
           return (
             <button
-              key={m.id}
-              data-id={m.id}
+              key={m.slug}
+              data-id={m.slug}
               type="button"
               className={`reel${isTouch && isPlaying ? ' lit' : ''}`}
               aria-label={`${m.title}, open`}
               onPointerEnter={(e) => {
-                if (e.pointerType === 'mouse') scheduleHoverPlay(m.id);
+                if (e.pointerType === 'mouse') scheduleHoverPlay(m.slug);
               }}
               onPointerLeave={() => {
-                if (!isTouch) cancelHoverPlay(m.id);
+                if (!isTouch) cancelHoverPlay(m.slug);
               }}
-              onFocus={() => setPlayingId(m.id)}
+              onFocus={() => setPlayingId(m.slug)}
               onBlur={() => {
-                if (!isTouch) cancelHoverPlay(m.id);
+                if (!isTouch) cancelHoverPlay(m.slug);
               }}
               onClick={(e) => openSpotlight(m, e)}
             >
@@ -308,18 +316,9 @@ export const ScreeningRoomPage: React.FC = () => {
         })}
       </div>
 
-      {isLive && liveData?.has_more && (
-        <div className="text-center mt-4">
-          <button
-            type="button"
-            className="btn-x sea"
-            disabled={liveFetching}
-            onClick={() => setLiveSkip((s) => s + 24)}
-          >
-            {liveFetching ? 'Loading more…' : 'Load more (+24)'}
-          </button>
-        </div>
-      )}
+      <div ref={loadMoreRef} className="text-center py-4">
+        {liveFetching && <span className="chip">Loading more reels…</span>}
+      </div>
 
       <dialog
         ref={dialogRef}
@@ -393,16 +392,18 @@ export const ScreeningRoomPage: React.FC = () => {
                   <Link className="btn-x sea" to={`/movie/${selected.slug}`} onClick={closeSpotlight}>
                     Details
                   </Link>
-                  <button
-                    type="button"
-                    className="btn-x"
-                    onClick={() => {
-                      toggleMutation.mutate({ movie: selected, nextSaved: !isSaved });
-                      closeSpotlight();
-                    }}
-                  >
-                    {isSaved ? 'Remove from Watchlist' : 'Add to Watchlist'}
-                  </button>
+                  {!selected.slug.startsWith('cm-') && (
+                    <button
+                      type="button"
+                      className="btn-x"
+                      onClick={() => {
+                        toggleMutation.mutate({ movie: selected, nextSaved: !isSaved });
+                        closeSpotlight();
+                      }}
+                    >
+                      {isSaved ? 'Remove from Watchlist' : 'Add to Watchlist'}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

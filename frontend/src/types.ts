@@ -147,7 +147,7 @@ export interface EnrichTrailersResult {
 }
 
 export interface DiscoverParams {
-  media_type?: 'movie' | 'series';
+  media_type?: 'all' | 'movie' | 'series';
   feed?: 'top' | 'imdbRating' | 'year';
   genre?: string;
   search?: string;
@@ -157,7 +157,7 @@ export interface DiscoverParams {
 
 export interface DiscoverCatalogResponse {
   source: string;
-  media_type: 'movie' | 'series';
+  media_type: 'all' | 'movie' | 'series';
   feed: 'top' | 'imdbRating' | 'year';
   genre: string | null;
   search: string | null;

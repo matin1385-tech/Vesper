@@ -6,6 +6,7 @@ an in-memory TTL cache so browsing thousands of films uses minimal bandwidth and
 zero MongoDB/MinIO storage.
 """
 
+import asyncio
 import re
 import time
 from typing import Any
@@ -186,13 +187,41 @@ def _normalize_item(meta: dict[str, Any], default_type: str = "movie", include_e
 
 
 async def fetch_discover_catalog(
-    media_type: str = "movie",
+    media_type: str = "all",
     feed: str = "top",
     genre: str | None = None,
     search: str | None = None,
     skip: int = 0,
-    limit: int = 24,
+    limit: int = 50,
 ) -> dict[str, Any]:
+    if media_type == "all":
+        movie_res, series_res = await asyncio.gather(
+            fetch_discover_catalog("movie", feed, genre, search, skip, limit),
+            fetch_discover_catalog("series", feed, genre, search, skip, limit),
+        )
+        m_items = movie_res.get("items", [])
+        s_items = series_res.get("items", [])
+        # Interleave movies and series so both appear richly across the catalog
+        merged: list[dict[str, Any]] = []
+        max_len = max(len(m_items), len(s_items))
+        for i in range(max_len):
+            if i < len(m_items):
+                merged.append(m_items[i])
+            if i < len(s_items):
+                merged.append(s_items[i])
+        return {
+            "source": "cinemeta",
+            "media_type": "all",
+            "feed": movie_res["feed"],
+            "genre": movie_res["genre"],
+            "search": movie_res["search"],
+            "skip": movie_res["skip"],
+            "count": len(merged),
+            "has_more": bool(movie_res.get("has_more") or series_res.get("has_more")),
+            "cached": bool(movie_res.get("cached") and series_res.get("cached")),
+            "items": merged,
+        }
+
     mtype = "series" if media_type == "series" else "movie"
     safe_feed = feed if feed in ("top", "imdbRating", "year") else "top"
     clean_genre = (genre or "").strip()
@@ -200,7 +229,7 @@ async def fetch_discover_catalog(
         clean_genre = ""
     clean_search = (search or "").strip()
     safe_skip = max(0, skip)
-    safe_limit = max(1, min(limit, 50))
+    safe_limit = max(1, min(limit, 100))
 
     if clean_search:
         url = f"{META_BASE}/catalog/{mtype}/top/search={quote(clean_search)}.json"
