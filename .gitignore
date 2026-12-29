@@ -2,16 +2,22 @@
 __pycache__/
 *.pyc
 *.pyo
+env
 env/
+venv
 venv/
+**/venv
 .venv/
 
 # Rust
 backend-rust/target/
 
 # Node / React
+node_modules
+frontend/node_modules
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
 
 # Environment & IDE
 .env
