@@ -1,0 +1,81 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { useApp } from '../context/AppContext';
+
+export const Header: React.FC = () => {
+  const { user, logout } = useApp();
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('click', onDocClick);
+    return () => document.removeEventListener('click', onDocClick);
+  }, []);
+
+  const handleLogout = () => {
+    setOpen(false);
+    logout();
+    navigate('/');
+  };
+
+  return (
+    <header
+      style={{ position: 'relative', zIndex: 20 }}
+      className="container py-3 d-flex justify-content-between align-items-center"
+    >
+      <Link className="brand" to="/">
+        <span className="mark" />
+        Shafaq
+      </Link>
+
+      <div className="position-relative" ref={menuRef}>
+        <button
+          type="button"
+          className="btn-x who"
+          aria-label="Account"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="8" r="4" />
+            <path d="M4 21c1-9 15-9 16 0" />
+          </svg>
+        </button>
+
+        {open && (
+          <div className="account-menu glass p-2">
+            {user ? (
+              <>
+                <div className="px-3 py-2 small" style={{ opacity: 0.8 }}>
+                  Signed in as <strong style={{ color: 'var(--sun)' }}>{user.username}</strong>
+                </div>
+                <hr className="my-1 border-light border-opacity-25" />
+                <Link className="dropdown-item" to="/watchlist" onClick={() => setOpen(false)}>
+                  Watchlist
+                </Link>
+                <button type="button" className="dropdown-item" onClick={handleLogout}>
+                  Logout
+                </button>
+              </>
+            ) : (
+              <>
+                <Link className="dropdown-item" to="/login" onClick={() => setOpen(false)}>
+                  Login
+                </Link>
+                <Link className="dropdown-item" to="/register" onClick={() => setOpen(false)}>
+                  Register
+                </Link>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+};
