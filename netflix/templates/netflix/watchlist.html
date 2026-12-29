@@ -1,0 +1,35 @@
+{% extends "netflix/layout.html" %}
+{% load static %}
+
+{% block title %}My Watchlist - MyFlix{% endblock %}
+
+{% block content %}
+    <div class="container my-4">
+        <h2 class="mb-4">My Watchlist</h2>
+        {% if watchlist %}
+            <div class="row">
+                {% for item in watchlist %}
+                    <div class="col-sm-6 col-md-4 col-lg-3 mb-4">
+                        <div class="card movie-card h-100">
+                            <img src="{% if item.movie.poster %}{{ item.movie.poster.url }}{% else %}{% static 'netflix/images/default.jpg' %}{% endif %}"
+                                 class="card-img-top"
+                                 alt="{{ item.movie.title }}">
+                            <div class="card-body d-flex flex-column">
+                                <h5 class="card-title">{{ item.movie.title }}</h5>
+                                <div class="mt-auto d-flex gap-2">
+                                    <a href="{% url 'movie_detail' item.movie.id %}" class="btn btn-sm btn-outline-primary">Details</a>
+                                    <form method="post" action="{% url 'remove_from_watchlist' item.movie.id %}" class="d-inline">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                {% endfor %}
+            </div>
+        {% else %}
+            <p class="text-muted">Your watchlist is empty.</p>
+        {% endif %}
+    </div>
+{% endblock %}
