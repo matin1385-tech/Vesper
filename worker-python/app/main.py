@@ -1,0 +1,78 @@
+import logging
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+from pymongo import MongoClient
+
+from . import config
+from .assistant import stream_assistant_sse
+from .consumer import AsyncRabbitConsumers
+from .logging_ctx import request_id_var, setup_logging
+from .progress_batcher import WatchProgressBatcher
+from .seeder import run_startup_init
+
+setup_logging()
+logger = logging.getLogger("shafaq.worker")
+
+mongo_client = MongoClient(config.MONGO_URI)
+db = mongo_client[config.MONGO_DB_NAME]
+batcher = WatchProgressBatcher(db)
+consumers = AsyncRabbitConsumers(db, batcher)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    run_startup_init(db)
+    batcher.start()
+    await consumers.start()
+    logger.info("Shafaq v3.0 Python Media & AI Worker ready.")
+    yield
+    await consumers.stop()
+    await batcher.stop()
+    mongo_client.close()
+
+
+app = FastAPI(title="Shafaq v3.0 Media & AI Worker", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def request_id_middleware(request: Request, call_next):
+    req_id = request.headers.get("x-request-id") or str(uuid.uuid4())
+    token = request_id_var.set(req_id)
+    try:
+        response = await call_next(request)
+        response.headers["x-request-id"] = req_id
+        return response
+    finally:
+        request_id_var.reset(token)
+
+
+class AssistantQuery(BaseModel):
+    query: str
+
+
+@app.get("/health")
+def health():
+    try:
+        mongo_client.admin.command("ping")
+        mongo_ok = True
+    except Exception:
+        mongo_ok = False
+    return {
+        "status": "ok" if mongo_ok and consumers.connected else "degraded",
+        "service": "shafaq-python-worker-v3",
+        "mongodb": mongo_ok,
+        "rabbitmq_consumer": consumers.connected,
+    }
+
+
+@app.post("/assistant/stream")
+async def assistant_stream(payload: AssistantQuery):
+    return StreamingResponse(
+        stream_assistant_sse(db, payload.query),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache"},
+    )
