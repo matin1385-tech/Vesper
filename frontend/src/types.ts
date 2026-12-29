@@ -112,3 +112,36 @@ export interface MovieFilters {
   rating_min?: string;
   sort?: 'featured' | 'rating' | 'year' | 'title';
 }
+
+export interface ImportSourceInfo {
+  id: 'tvmaze' | 'kinocheck' | 'archive' | 'tmdb';
+  name: string;
+  kind: string;
+  requires_key: boolean;
+  configured: boolean;
+}
+
+export interface ImportSyncResult {
+  source: string;
+  imported_count: number;
+  updated_count: number;
+  episodes_added: number;
+  transcode_queued: number;
+  imported: Array<{
+    title: string;
+    slug: string;
+    media_type: string;
+    source: string;
+  }>;
+  errors: string[];
+}
+
+export interface EnrichTrailersResult {
+  checked: number;
+  enriched_count: number;
+  enriched: Array<{
+    slug: string;
+    title: string;
+    fields: string[];
+  }>;
+}

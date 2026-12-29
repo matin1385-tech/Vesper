@@ -946,6 +946,44 @@ a {
   background: #1d1633f2;
 }
 
+.importer-box {
+  width: min(760px, 96vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: #1a132ef5;
+}
+
+.importer-sources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 0.65rem;
+}
+
+.importer-source-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  text-align: start;
+  padding-block: 0.7rem;
+  padding-inline: 0.85rem;
+  border-radius: 16px;
+  background: #140f22b8;
+  border: 1px solid #ffffff2b;
+  color: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+
+.importer-source-card.active {
+  border-color: var(--sun);
+  background: #7c6cff33;
+}
+
+.importer-source-card:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
 .vesper-toast {
   position: fixed;
   inset-block-start: 16px;

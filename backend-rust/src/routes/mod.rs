@@ -1,6 +1,7 @@
 pub mod assistant;
 pub mod auth;
 pub mod health;
+pub mod importer;
 pub mod media;
 pub mod movies;
 pub mod news;

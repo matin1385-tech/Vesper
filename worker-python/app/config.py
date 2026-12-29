@@ -30,6 +30,10 @@ LLM_API_URL = os.environ.get("LLM_API_URL", "").strip()
 LLM_API_KEY = os.environ.get("LLM_API_KEY", "").strip()
 LLM_MODEL = os.environ.get("LLM_MODEL", "gpt-4o-mini").strip()
 
+# Optional TMDB credentials (TVmaze, KinoCheck, and Internet Archive work with zero API keys)
+TMDB_ACCESS_TOKEN = os.environ.get("TMDB_ACCESS_TOKEN", "").strip()
+TMDB_API_KEY = os.environ.get("TMDB_API_KEY", "").strip()
+
 SEED_SQLITE_PATH = BASE_DIR / "seed_data" / "db.sqlite3"
 SEED_MEDIA_DIR = BASE_DIR / "seed_data" / "media"
 

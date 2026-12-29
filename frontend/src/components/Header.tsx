@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { CatalogImporterModal } from './CatalogImporterModal';
 
 export const Header: React.FC = () => {
   const { user, logout } = useAuth();
   const { lowMotion, lang, toggleLowMotion, toggleLang } = usePreferences();
   const [open, setOpen] = useState(false);
+  const [importerOpen, setImporterOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
 
@@ -35,6 +37,15 @@ export const Header: React.FC = () => {
       </Link>
 
       <div className="d-flex align-items-center gap-2">
+        <button
+          type="button"
+          className="btn-x btn-sm-x"
+          title="Import free posters, trailers & movies from TVmaze, KinoCheck & Internet Archive"
+          onClick={() => setImporterOpen(true)}
+        >
+          {lang === 'fa' ? '⬇ همگام‌سازی' : '⬇ Import'}
+        </button>
+
         <button
           type="button"
           className={`btn-x btn-sm-x${lowMotion ? ' sun' : ''}`}
@@ -97,6 +108,7 @@ export const Header: React.FC = () => {
           )}
         </div>
       </div>
+      <CatalogImporterModal open={importerOpen} onClose={() => setImporterOpen(false)} />
     </header>
   );
 };

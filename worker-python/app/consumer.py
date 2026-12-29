@@ -20,12 +20,15 @@ class AsyncRabbitConsumers:
         self.batcher = batcher
         self.connected = False
         self._conn: aio_pika.abc.AbstractRobustConnection | None = None
+        self._channel: aio_pika.abc.AbstractChannel | None = None
+        self._main_ex: aio_pika.abc.AbstractExchange | None = None
 
     async def start(self):
         while True:
             try:
                 self._conn = await aio_pika.connect_robust(config.RABBITMQ_URL)
                 channel = await self._conn.channel()
+                self._channel = channel
                 await channel.set_qos(prefetch_count=8)
 
                 # Declare DLX/DLQ + main exchange topology
@@ -38,6 +41,7 @@ class AsyncRabbitConsumers:
                 main_ex = await channel.declare_exchange(
                     config.MAIN_EXCHANGE, aio_pika.ExchangeType.DIRECT, durable=True
                 )
+                self._main_ex = main_ex
                 dlx_args = {"x-dead-letter-exchange": config.DLX_EXCHANGE}
 
                 q_transcode = await channel.declare_queue(
@@ -71,6 +75,21 @@ class AsyncRabbitConsumers:
         self.connected = False
         if self._conn:
             await self._conn.close()
+
+    async def publish_transcode_job(self, payload: dict, request_id: str = "-") -> bool:
+        """Publishes a media transcode job to RabbitMQ so the FFmpeg worker creates HLS + 5s preview."""
+        if not self._main_ex:
+            logger.warning("RabbitMQ exchange not initialized; cannot publish transcode job")
+            return False
+        body = json.dumps(payload).encode("utf-8")
+        msg = aio_pika.Message(
+            body=body,
+            content_type="application/json",
+            delivery_mode=aio_pika.DeliveryMode.PERSISTENT,
+            headers={"x-request-id": request_id},
+        )
+        await self._main_ex.publish(msg, routing_key="media.transcode")
+        return True
 
     def _bind_req_id(self, message: aio_pika.abc.AbstractIncomingMessage, body: dict):
         hdr = (message.headers or {}).get("x-request-id")

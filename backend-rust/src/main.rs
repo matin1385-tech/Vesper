@@ -206,6 +206,12 @@ async fn main() {
         .route("/api/news", get(routes::news::list_news))
         .route("/api/activity", get(routes::news::list_activity))
         .route("/api/assistant/stream", post(routes::assistant::stream_assistant))
+        .route("/api/import/sources", get(routes::importer::list_sources))
+        .route("/api/import/sync", post(routes::importer::sync_catalog))
+        .route(
+            "/api/import/enrich-trailers",
+            post(routes::importer::enrich_trailers),
+        )
         .route("/api/ws/party/{room_id}", get(ws::ws_watch_party))
         .layer(axum_mw::from_fn(middleware::request_id_middleware))
         .layer(CorsLayer::permissive())

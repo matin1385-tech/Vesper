@@ -54,12 +54,12 @@ def main():
 
     # 3. Movies & Series filtering + sorting
     status, all_titles, _ = req("GET", "/api/movies")
-    assert status == 200 and len(all_titles) == 25
+    assert status == 200 and len(all_titles) >= 25
     status, series_only, _ = req("GET", "/api/movies?media_type=series&sort=rating")
-    assert status == 200 and len(series_only) == 3
+    assert status == 200 and len(series_only) >= 3
     status, scifi_high, _ = req("GET", "/api/movies?genre=Sci-Fi&rating_min=8.5")
     assert status == 200 and len(scifi_high) >= 2
-    print(f"[PASS] 3. Catalog filters & sorting (25 total, {len(series_only)} series, {len(scifi_high)} top Sci-Fi)")
+    print(f"[PASS] 3. Catalog filters & sorting ({len(all_titles)} total, {len(series_only)} series, {len(scifi_high)} top Sci-Fi)")
 
     # 4. Series episodes check (/api/movies/breaking-bad)
     status, bb, _ = req("GET", "/api/movies/breaking-bad")
@@ -160,7 +160,14 @@ def main():
     assert matched_log, f"X-Request-ID '{reg_trace}' not found in activity_logs"
     print(f"[PASS] 10. End-to-end X-Request-ID correlation verified across Rust -> RabbitMQ -> Python -> MongoDB ({reg_trace})")
 
-    print("\nALL 10 VESPER v3.0 END-TO-END CHECKS PASSED!")
+    # 11. Free Catalog Importer sources discovery (TVmaze, KinoCheck, Internet Archive, optional TMDB)
+    status, imp_sources, _ = req("GET", "/api/import/sources")
+    assert status == 200 and "sources" in imp_sources, f"Importer sources failed: {status} {imp_sources}"
+    src_ids = {s["id"] for s in imp_sources["sources"]}
+    assert {"tvmaze", "kinocheck", "archive", "tmdb"}.issubset(src_ids), src_ids
+    print(f"[PASS] 11. Free Catalog Importer sources ready ({', '.join(sorted(src_ids))})")
+
+    print("\nALL 11 VESPER v3.0 END-TO-END CHECKS PASSED!")
 
 
 if __name__ == "__main__":

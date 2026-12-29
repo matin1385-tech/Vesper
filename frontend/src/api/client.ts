@@ -2,6 +2,9 @@ import type {
   AssistantMovie,
   AuthResponse,
   ContinueWatchingItem,
+  EnrichTrailersResult,
+  ImportSourceInfo,
+  ImportSyncResult,
   Movie,
   MovieFilters,
   NewsItem,
@@ -116,6 +119,23 @@ export const api = {
   removeFromWatchlist: (movieId: string) =>
     apiRequest<{ saved: boolean }>(`/api/watchlist/${encodeURIComponent(movieId)}`, {
       method: 'DELETE',
+    }),
+  getImportSources: () => apiRequest<{ sources: ImportSourceInfo[] }>('/api/import/sources'),
+  syncCatalog: (payload: {
+    source: 'all' | 'tvmaze' | 'kinocheck' | 'archive' | 'tmdb';
+    query?: string;
+    limit?: number;
+    ingest_video?: boolean;
+    lang?: string;
+  }) =>
+    apiRequest<ImportSyncResult>('/api/import/sync', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  enrichTrailers: (limit = 10) =>
+    apiRequest<EnrichTrailersResult>('/api/import/enrich-trailers', {
+      method: 'POST',
+      body: JSON.stringify({ limit }),
     }),
 };
 
