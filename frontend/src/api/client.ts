@@ -209,6 +209,11 @@ export async function streamAssistant(
   }
 }
 
+export function toThumbUrl(url: string | null | undefined): string {
+  if (!url) return '';
+  return url.replace('/poster/medium/', '/poster/small/');
+}
+
 export function toYouTubeEmbedUrl(rawUrl: string | null | undefined, autoplay = false): string {
   if (!rawUrl) return '';
   try {

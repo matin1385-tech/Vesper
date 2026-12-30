@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { toThumbUrl } from '../api/client';
 import { useToggleWatchlistMutation, useWatchlistQuery } from '../api/queries';
 import { usePreferences } from '../context/PreferencesContext';
 import type { Movie } from '../types';
@@ -42,7 +43,13 @@ export const MovieCard: React.FC<MovieCardProps> = ({ movie, removeMode = false 
     >
       <Link className="poster" to={`/movie/${movie.slug}`}>
         {movie.poster_url ? (
-          <img className="art" src={movie.poster_url} alt={movie.title} loading="lazy" />
+          <img
+            className="art"
+            src={toThumbUrl(movie.poster_url)}
+            alt={movie.title}
+            loading="lazy"
+            decoding="async"
+          />
         ) : (
           <span className="p-3">{movie.title}</span>
         )}

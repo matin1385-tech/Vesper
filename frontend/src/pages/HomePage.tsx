@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { toThumbUrl } from '../api/client';
 import { useMoviesQuery } from '../api/queries';
 import { ContinueWatchingRow } from '../components/ContinueWatchingRow';
 import { FilterBar } from '../components/FilterBar';
@@ -14,7 +15,9 @@ function groupShelves(movies: Movie[]): [string, Movie[]][] {
     list.push(m);
     buckets.set(primary, list);
   }
-  return Array.from(buckets.entries()).sort((a, b) => b[1].length - a[1].length);
+  return Array.from(buckets.entries())
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, 8);
 }
 
 export const HomePage: React.FC = () => {
@@ -26,9 +29,30 @@ export const HomePage: React.FC = () => {
     rating_min: '',
     sort: 'featured',
   });
+  const [visibleCount, setVisibleCount] = useState(48);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   const { data: allMovies = [] } = useMoviesQuery();
   const { data: filteredMovies = [], isLoading } = useMoviesQuery(filters);
+
+  useEffect(() => {
+    setVisibleCount(48);
+  }, [filters]);
+
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || visibleCount >= filteredMovies.length) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((c) => Math.min(c + 48, filteredMovies.length));
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [visibleCount, filteredMovies.length]);
 
   const featured = useMemo(
     () => allMovies.find((m) => m.featured) ?? allMovies[0] ?? null,
@@ -103,18 +127,21 @@ export const HomePage: React.FC = () => {
           <p className="mb-0">Try widening your genre, year, or rating filters.</p>
         </div>
       ) : hasActiveFilters ? (
-        <div className="cards">
-          {filteredMovies.map((m) => (
-            <MovieCard key={m.slug} movie={m} />
-          ))}
-        </div>
+        <>
+          <div className="cards">
+            {filteredMovies.slice(0, visibleCount).map((m) => (
+              <MovieCard key={m.slug} movie={m} />
+            ))}
+          </div>
+          <div ref={moreRef} style={{ height: 1 }} />
+        </>
       ) : (
         <div>
           {shelves.map(([genreName, list]) => (
             <section className="mb-4" key={genreName}>
               <h3 className="h6">{genreName}</h3>
               <div className="shelf">
-                {list.map((m) => (
+                {list.slice(0, 16).map((m) => (
                   <Link
                     key={m.slug}
                     className="hang"
@@ -123,7 +150,13 @@ export const HomePage: React.FC = () => {
                   >
                     <div className="poster">
                       {m.poster_url ? (
-                        <img className="art" src={m.poster_url} alt={m.title} loading="lazy" />
+                        <img
+                          className="art"
+                          src={toThumbUrl(m.poster_url)}
+                          alt={m.title}
+                          loading="lazy"
+                          decoding="async"
+                        />
                       ) : (
                         <span className="p-2">{m.title}</span>
                       )}

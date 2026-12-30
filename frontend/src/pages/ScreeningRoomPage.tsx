@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
+import { toThumbUrl, toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
 import { useMoviesQuery, useToggleWatchlistMutation, useWatchlistQuery } from '../api/queries';
 import type { Movie } from '../types';
 
@@ -16,6 +16,8 @@ const KY = [3, -5, 4, -3, 5, -4, 3, -5];
  */
 export const ScreeningRoomPage: React.FC = () => {
   const [filterMode, setFilterMode] = useState<'all' | 'movie' | 'series'>('all');
+  const [visibleCount, setVisibleCount] = useState(48);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const { data: allMovies = [] } = useMoviesQuery();
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
@@ -24,6 +26,27 @@ export const ScreeningRoomPage: React.FC = () => {
     if (filterMode === 'all') return allMovies;
     return allMovies.filter((m) => m.media_type === filterMode);
   }, [allMovies, filterMode]);
+
+  useEffect(() => {
+    setVisibleCount(48);
+  }, [filterMode]);
+
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || visibleCount >= movies.length) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((c) => Math.min(c + 48, movies.length));
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [visibleCount, movies.length]);
+
+  const visibleMovies = useMemo(() => movies.slice(0, visibleCount), [movies, visibleCount]);
 
   const roomRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -91,22 +114,20 @@ export const ScreeningRoomPage: React.FC = () => {
     else if (!selected && dlg.open) dlg.close();
   }, [selected]);
 
-  const handleRoomPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isTouch || !roomRef.current) return;
-    const buttons = roomRef.current.querySelectorAll<HTMLButtonElement>('.reel');
-    buttons.forEach((btn) => {
-      const b = btn.getBoundingClientRect();
-      btn.style.setProperty('--x', `${e.clientX - b.left}px`);
-      btn.style.setProperty('--y', `${e.clientY - b.top}px`);
-    });
+  const handleCardPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (isTouch) return;
+    const btn = e.currentTarget;
+    const b = btn.getBoundingClientRect();
+    btn.style.setProperty('--x', `${e.clientX - b.left}px`);
+    btn.style.setProperty('--y', `${e.clientY - b.top}px`);
   };
 
-  const handleRoomPointerLeave = () => {
-    if (isTouch || !roomRef.current) return;
-    roomRef.current.querySelectorAll<HTMLButtonElement>('.reel').forEach((btn) => {
-      btn.style.removeProperty('--x');
-      btn.style.removeProperty('--y');
-    });
+  const handleCardPointerLeave = (e: React.PointerEvent<HTMLButtonElement>, slug: string) => {
+    if (!isTouch) {
+      e.currentTarget.style.removeProperty('--x');
+      e.currentTarget.style.removeProperty('--y');
+      cancelHoverPlay(slug);
+    }
   };
 
   const openSpotlight = (movie: Movie, e: React.MouseEvent<HTMLButtonElement>) => {
@@ -157,13 +178,8 @@ export const ScreeningRoomPage: React.FC = () => {
         </div>
       </div>
 
-      <div
-        className="room"
-        ref={roomRef}
-        onPointerMove={handleRoomPointerMove}
-        onPointerLeave={handleRoomPointerLeave}
-      >
-        {movies.map((m, i) => {
+      <div className="room" ref={roomRef}>
+        {visibleMovies.map((m, i) => {
           const isPlaying = playingId === m.slug;
           const trailerPreview = isPlaying ? toTrailerPreviewUrl(m.trailer_url) : '';
           const badgeLabel = m.trailer_url
@@ -181,9 +197,8 @@ export const ScreeningRoomPage: React.FC = () => {
               onPointerEnter={(e) => {
                 if (e.pointerType === 'mouse') scheduleHoverPlay(m.slug);
               }}
-              onPointerLeave={() => {
-                if (!isTouch) cancelHoverPlay(m.slug);
-              }}
+              onPointerMove={handleCardPointerMove}
+              onPointerLeave={(e) => handleCardPointerLeave(e, m.slug)}
               onFocus={() => setPlayingId(m.slug)}
               onBlur={() => {
                 if (!isTouch) cancelHoverPlay(m.slug);
@@ -200,7 +215,13 @@ export const ScreeningRoomPage: React.FC = () => {
                 }
               >
                 {m.poster_url ? (
-                  <img className="art" src={m.poster_url} alt={m.title} loading="lazy" />
+                  <img
+                    className="art"
+                    src={toThumbUrl(m.poster_url)}
+                    alt={m.title}
+                    loading="lazy"
+                    decoding="async"
+                  />
                 ) : (
                   <span className="p-2">{m.title}</span>
                 )}
@@ -235,6 +256,8 @@ export const ScreeningRoomPage: React.FC = () => {
           );
         })}
       </div>
+
+      <div ref={moreRef} style={{ height: 1 }} />
 
       <dialog
         ref={dialogRef}

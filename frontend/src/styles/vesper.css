@@ -577,6 +577,8 @@ a {
   text-align: center;
   transition: transform 0.25s;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 175px 290px;
 }
 
 .reel:hover,
