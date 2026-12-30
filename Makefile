@@ -10,7 +10,7 @@ down:
 # Rebuild only one changed service (e.g. `make rebuild SERVICE=frontend`) and prune dangling layers
 rebuild:
 	@if [ -z "$(SERVICE)" ]; then echo "Usage: make rebuild SERVICE=frontend|backend-rust|worker-python"; exit 1; fi
-	docker compose up -d --build $(SERVICE)
+	docker compose up -d --no-deps --build $(SERVICE)
 	docker image prune -f
 
 # Incrementally add only NEW Cinemeta titles & cache only NEW posters in MinIO (preserves all existing data)

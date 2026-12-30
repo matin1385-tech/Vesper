@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -11,6 +12,7 @@ from . import config
 from .assistant import stream_assistant_sse
 from .cinemeta import (
     cache_cinemeta_posters_to_minio,
+    drip_cache_missing_posters,
     fetch_discover_catalog,
     fetch_discover_meta,
     sync_cinemeta_to_mongodb,
@@ -40,8 +42,10 @@ async def lifespan(app: FastAPI):
             logger.warning("Initial Cinemeta MongoDB sync skipped: %s", exc)
     batcher.start()
     await consumers.start()
+    drip_task = asyncio.create_task(drip_cache_missing_posters(db))
     logger.info("Vesper v3.0 Python Media & AI Worker ready.")
     yield
+    drip_task.cancel()
     await consumers.stop()
     await batcher.stop()
     mongo_client.close()

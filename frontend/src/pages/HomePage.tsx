@@ -1,11 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toThumbUrl } from '../api/client';
-import { useMoviesQuery } from '../api/queries';
+import { useDiscoverCatalogQuery, useMoviesQuery } from '../api/queries';
 import { ContinueWatchingRow } from '../components/ContinueWatchingRow';
 import { FilterBar } from '../components/FilterBar';
 import { MovieCard } from '../components/MovieCard';
 import type { Movie, MovieFilters } from '../types';
+
+function isReadyLocalPoster(m: Movie): boolean {
+  return Boolean(m.poster_url && m.poster_url.includes('/posters/'));
+}
 
 function groupShelves(movies: Movie[]): [string, Movie[]][] {
   const buckets = new Map<string, Movie[]>();
@@ -29,40 +33,37 @@ export const HomePage: React.FC = () => {
     rating_min: '',
     sort: 'featured',
   });
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [visibleCount, setVisibleCount] = useState(48);
   const moreRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setDebouncedQuery((filters.q || '').trim());
+    }, 320);
+    return () => window.clearTimeout(t);
+  }, [filters.q]);
+
   const { data: allMovies = [] } = useMoviesQuery();
-  const { data: filteredMovies = [], isLoading } = useMoviesQuery(filters);
+  const { data: filteredLocal = [], isLoading } = useMoviesQuery(filters);
 
-  useEffect(() => {
-    setVisibleCount(48);
-  }, [filters]);
-
-  useEffect(() => {
-    const el = moreRef.current;
-    if (!el || visibleCount >= filteredMovies.length) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) {
-          setVisibleCount((c) => Math.min(c + 48, filteredMovies.length));
-        }
-      },
-      { rootMargin: '500px 0px' }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [visibleCount, filteredMovies.length]);
-
-  const featured = useMemo(
-    () => allMovies.find((m) => m.featured) ?? allMovies[0] ?? null,
-    [allMovies]
+  // Live Cinemeta fallback ONLY when the user actively searches (tiny ~10KB JSON)
+  const { data: liveSearchData } = useDiscoverCatalogQuery(
+    {
+      media_type:
+        filters.media_type === 'movie' || filters.media_type === 'series'
+          ? filters.media_type
+          : 'all',
+      search: debouncedQuery,
+      limit: 20,
+    },
+    debouncedQuery.length >= 2
   );
 
-  const allGenres = useMemo(() => {
-    const set = new Set<string>();
-    allMovies.forEach((m) => m.genres.forEach((g) => set.add(g)));
-    return Array.from(set).sort();
+  // Curated IMDb >= 7.5 titles with already-cached local MinIO posters for instant default browsing
+  const curatedTopMovies = useMemo(() => {
+    const top = allMovies.filter((m) => (m.rating ?? 0) >= 7.5 && isReadyLocalPoster(m));
+    return top.length >= 20 ? top : allMovies;
   }, [allMovies]);
 
   const hasActiveFilters = Boolean(
@@ -74,7 +75,59 @@ export const HomePage: React.FC = () => {
       (filters.sort && filters.sort !== 'featured')
   );
 
-  const shelves = useMemo(() => groupShelves(filteredMovies), [filteredMovies]);
+  // Merge local MongoDB search results + live Cinemeta search results (deduplicated)
+  const activeResults = useMemo(() => {
+    if (!hasActiveFilters) return curatedTopMovies;
+    if (!debouncedQuery || !liveSearchData?.items?.length) return filteredLocal;
+    const seen = new Set(
+      filteredLocal.map((m) => `${m.media_type}:${m.title.trim().toLowerCase()}`)
+    );
+    const merged = [...filteredLocal];
+    for (const item of liveSearchData.items) {
+      const k = `${item.media_type}:${item.title.trim().toLowerCase()}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(item);
+      }
+    }
+    return merged;
+  }, [hasActiveFilters, curatedTopMovies, filteredLocal, debouncedQuery, liveSearchData]);
+
+  useEffect(() => {
+    setVisibleCount(48);
+  }, [filters, debouncedQuery]);
+
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || visibleCount >= activeResults.length) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setVisibleCount((c) => Math.min(c + 48, activeResults.length));
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [visibleCount, activeResults.length]);
+
+  const featured = useMemo(
+    () =>
+      allMovies.find((m) => m.featured) ??
+      curatedTopMovies[0] ??
+      allMovies[0] ??
+      null,
+    [allMovies, curatedTopMovies]
+  );
+
+  const allGenres = useMemo(() => {
+    const set = new Set<string>();
+    allMovies.forEach((m) => m.genres.forEach((g) => set.add(g)));
+    return Array.from(set).sort();
+  }, [allMovies]);
+
+  const shelves = useMemo(() => groupShelves(curatedTopMovies), [curatedTopMovies]);
 
   return (
     <section>
@@ -111,17 +164,23 @@ export const HomePage: React.FC = () => {
       <ContinueWatchingRow />
 
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-        <h2 className="h4 mb-0">All films and series</h2>
-        <span className="chip">{filteredMovies.length} titles</span>
+        <h2 className="h4 mb-0">
+          {hasActiveFilters ? 'Matching films and series' : 'Top rated (IMDb 7.5+)'}
+        </h2>
+        <span className="chip">
+          {hasActiveFilters
+            ? `${activeResults.length} matches`
+            : `${curatedTopMovies.length} top · ${allMovies.length} indexed`}
+        </span>
       </div>
 
       <FilterBar filters={filters} genres={allGenres} onChange={setFilters} />
 
-      {isLoading && filteredMovies.length === 0 ? (
+      {isLoading && activeResults.length === 0 ? (
         <div className="glass text-center p-5">
           <p className="mb-0">Loading films after dusk…</p>
         </div>
-      ) : filteredMovies.length === 0 ? (
+      ) : activeResults.length === 0 ? (
         <div className="glass text-center p-5">
           <h3 className="h5">No matching titles</h3>
           <p className="mb-0">Try widening your genre, year, or rating filters.</p>
@@ -129,7 +188,7 @@ export const HomePage: React.FC = () => {
       ) : hasActiveFilters ? (
         <>
           <div className="cards">
-            {filteredMovies.slice(0, visibleCount).map((m) => (
+            {activeResults.slice(0, visibleCount).map((m) => (
               <MovieCard key={m.slug} movie={m} />
             ))}
           </div>

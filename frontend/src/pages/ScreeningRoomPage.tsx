@@ -22,10 +22,17 @@ export const ScreeningRoomPage: React.FC = () => {
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
 
+  const curatedMovies = useMemo(() => {
+    const top = allMovies.filter(
+      (m) => (m.rating ?? 0) >= 7.5 && Boolean(m.poster_url && m.poster_url.includes('/posters/'))
+    );
+    return top.length >= 20 ? top : allMovies;
+  }, [allMovies]);
+
   const movies = useMemo(() => {
-    if (filterMode === 'all') return allMovies;
-    return allMovies.filter((m) => m.media_type === filterMode);
-  }, [allMovies, filterMode]);
+    if (filterMode === 'all') return curatedMovies;
+    return curatedMovies.filter((m) => m.media_type === filterMode);
+  }, [curatedMovies, filterMode]);
 
   useEffect(() => {
     setVisibleCount(48);
@@ -172,7 +179,7 @@ export const ScreeningRoomPage: React.FC = () => {
                 setPlayingId(null);
               }}
             >
-              {mode === 'all' ? `All (${allMovies.length})` : mode === 'movie' ? 'Movies' : 'Series'}
+              {mode === 'all' ? `IMDb 7.5+ (${curatedMovies.length})` : mode === 'movie' ? 'Movies' : 'Series'}
             </button>
           ))}
         </div>

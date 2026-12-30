@@ -573,3 +573,56 @@ async def cache_cinemeta_posters_to_minio(db: Database, concurrency: int = 24) -
         "failed": failed,
         "mb": round(total_bytes / (1024 * 1024), 2),
     }
+
+
+async def drip_cache_missing_posters(db: Database, batch_size: int = 5, interval_sec: float = 180.0) -> None:
+    """Background gentle drip: caches up to `batch_size` missing posters every `interval_sec`
+    so the catalog slowly reaches 100% local MinIO posters with zero noticeable load.
+    """
+    await asyncio.sleep(30.0)
+    while True:
+        try:
+            docs = list(
+                db["movies"]
+                .find(
+                    {"poster_key": {"$regex": "^https?://"}},
+                    {"_id": 1, "slug": 1, "poster_key": 1},
+                )
+                .sort([("rating", -1)])
+                .limit(batch_size)
+            )
+            if docs:
+                s3 = get_s3_client()
+                ops: list[UpdateOne] = []
+                async with httpx.AsyncClient(
+                    headers={"User-Agent": "VesperStreamingPlatform/3.0"},
+                    follow_redirects=True,
+                    timeout=12.0,
+                ) as client:
+                    for doc in docs:
+                        slug = doc["slug"]
+                        s3_key = f"posters/cm-{slug}.jpg"
+                        raw_url = str(doc["poster_key"]).replace("/poster/medium/", "/poster/small/")
+                        try:
+                            r = await client.get(raw_url)
+                            if r.status_code == 200 and len(r.content) > 512:
+                                ctype = r.headers.get("content-type", "image/jpeg").split(";")[0].strip() or "image/jpeg"
+                                await asyncio.to_thread(
+                                    s3.put_object,
+                                    Bucket=config.MINIO_BUCKET_NAME,
+                                    Key=s3_key,
+                                    Body=r.content,
+                                    ContentType=ctype,
+                                )
+                                ops.append(UpdateOne({"_id": doc["_id"]}, {"$set": {"poster_key": s3_key}}))
+                        except Exception:
+                            pass
+                        await asyncio.sleep(1.0)
+                if ops:
+                    db["movies"].bulk_write(ops, ordered=False)
+                    logger.info("Background drip cached %d additional posters into local MinIO.", len(ops))
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.debug("Background poster drip skipped: %s", exc)
+        await asyncio.sleep(interval_sec)
