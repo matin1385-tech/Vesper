@@ -9,7 +9,12 @@ from pymongo import MongoClient
 
 from . import config
 from .assistant import stream_assistant_sse
-from .cinemeta import fetch_discover_catalog, fetch_discover_meta, sync_cinemeta_to_mongodb
+from .cinemeta import (
+    cache_cinemeta_posters_to_minio,
+    fetch_discover_catalog,
+    fetch_discover_meta,
+    sync_cinemeta_to_mongodb,
+)
 from .consumer import AsyncRabbitConsumers
 from .importer import enrich_missing_trailers, get_available_sources, sync_catalog
 from .logging_ctx import request_id_var, setup_logging
@@ -154,5 +159,7 @@ async def discover_meta(media_type: str, imdb_id: str):
 
 
 @app.post("/discover/sync-db")
-async def discover_sync_db(max_skip: int = 200):
-    return await sync_cinemeta_to_mongodb(db, max_skip=max_skip)
+async def discover_sync_db(max_skip: int = 450, cache_posters: bool = True):
+    meta_res = await sync_cinemeta_to_mongodb(db, max_skip=max_skip, include_genres=True)
+    poster_res = await cache_cinemeta_posters_to_minio(db) if cache_posters else None
+    return {"catalog": meta_res, "posters": poster_res}

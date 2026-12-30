@@ -18,7 +18,23 @@ import httpx
 from pymongo import UpdateOne
 from pymongo.database import Database
 
+from . import config
+from .transcoder import get_s3_client
+
 logger = logging.getLogger("vesper.cinemeta")
+
+MIRROR_GENRES = (
+    "Action",
+    "Sci-Fi",
+    "Drama",
+    "Thriller",
+    "Comedy",
+    "Horror",
+    "Animation",
+    "Crime",
+    "Adventure",
+    "Fantasy",
+)
 
 CATALOG_BASE = "https://cinemeta-catalogs.strem.io/top/catalog"
 META_BASE = "https://v3-cinemeta.strem.io"
@@ -320,35 +336,43 @@ async def fetch_discover_meta(media_type: str, imdb_id: str) -> dict[str, Any] |
         return norm
 
 
-async def sync_cinemeta_to_mongodb(db: Database, max_skip: int = 200) -> dict[str, int]:
-    """One-time fast metadata sync from Cinemeta directly into MongoDB (zero image/video downloads).
+async def sync_cinemeta_to_mongodb(
+    db: Database,
+    max_skip: int = 450,
+    include_genres: bool = True,
+) -> dict[str, int]:
+    """Fast metadata sync from Cinemeta directly into MongoDB (~2,100+ titles across feeds & genres).
 
-    Stores direct CDN poster/backdrop URLs and YouTube trailer links so the entire catalog
-    loads instantaneously from MongoDB with zero repeated external API calls.
+    Preserves any already-cached local MinIO poster_key (`posters/...`) and protected HLS/episode titles.
     """
     urls: list[tuple[str, str]] = []
     for mtype in ("movie", "series"):
-        for feed in ("top", "imdbRating"):
+        for feed in ("top", "imdbRating", "year"):
             for skip in range(0, max_skip + 1, 50):
                 suffix = f"/skip={skip}.json" if skip > 0 else ".json"
                 urls.append((mtype, f"{CATALOG_BASE}/{mtype}/{feed}{suffix}"))
+        if include_genres:
+            for g in MIRROR_GENRES:
+                urls.append((mtype, f"{CATALOG_BASE}/{mtype}/top/genre={quote(g)}.json"))
 
+    sem = asyncio.Semaphore(16)
     async with httpx.AsyncClient(
         headers={"User-Agent": "VesperStreamingPlatform/3.0"},
         follow_redirects=True,
         timeout=20.0,
     ) as client:
         async def _fetch(mtype: str, u: str) -> tuple[str, list[dict[str, Any]]]:
-            try:
-                r = await client.get(u)
-                if r.status_code == 200:
-                    payload = r.json()
-                    metas = payload.get("metas") if isinstance(payload, dict) else []
-                    if isinstance(metas, list):
-                        return mtype, metas
-            except Exception as exc:
-                logger.warning("Cinemeta batch fetch skipped (%s): %s", u, exc)
-            return mtype, []
+            async with sem:
+                try:
+                    r = await client.get(u)
+                    if r.status_code == 200:
+                        payload = r.json()
+                        metas = payload.get("metas") if isinstance(payload, dict) else []
+                        if isinstance(metas, list):
+                            return mtype, metas
+                except Exception as exc:
+                    logger.warning("Cinemeta batch fetch skipped (%s): %s", u, exc)
+                return mtype, []
 
         batches = await asyncio.gather(*(_fetch(m, u) for m, u in urls))
 
@@ -361,7 +385,15 @@ async def sync_cinemeta_to_mongodb(db: Database, max_skip: int = 200) -> dict[st
         if doc.get("title") and doc.get("slug"):
             protected_by_title[doc["title"].strip().lower()] = doc["slug"]
 
-    # Remove old non-protected legacy/test titles so MongoDB reflects the clean Cinemeta catalog
+    # Track slugs that already have a locally cached MinIO poster so we don't overwrite them with external URLs
+    local_poster_slugs: set[str] = set()
+    for doc in db["movies"].find(
+        {"poster_key": {"$regex": "^posters/"}},
+        {"slug": 1},
+    ):
+        if doc.get("slug"):
+            local_poster_slugs.add(doc["slug"])
+
     protected_slugs = list(protected_by_title.values())
     db["movies"].delete_many(
         {
@@ -424,10 +456,9 @@ async def sync_cinemeta_to_mongodb(db: Database, max_skip: int = 200) -> dict[st
                 "featured": False,
                 "created_at": now,
             }
-            if is_protected:
-                # Keep protected title's existing HLS/featured flags and local poster intact if desired,
-                # while updating trailer/metadata
+            if is_protected or target_slug in local_poster_slugs:
                 set_fields.pop("poster_key", None)
+            if is_protected:
                 set_fields.pop("backdrop_key", None)
 
             ops.append(
@@ -441,7 +472,6 @@ async def sync_cinemeta_to_mongodb(db: Database, max_skip: int = 200) -> dict[st
     if ops:
         db["movies"].bulk_write(ops, ordered=False)
 
-    # Ensure at least one high-rated movie with a backdrop is marked featured
     if db["movies"].count_documents({"featured": True}) == 0:
         top_doc = db["movies"].find_one(
             {"media_type": "movie", "backdrop_key": {"$ne": None}},
@@ -451,9 +481,95 @@ async def sync_cinemeta_to_mongodb(db: Database, max_skip: int = 200) -> dict[st
             db["movies"].update_one({"_id": top_doc["_id"]}, {"$set": {"featured": True}})
 
     logger.info(
-        "Synced %d Cinemeta titles (%d movies, %d series) directly into MongoDB (0 media downloads).",
+        "Synced %d Cinemeta titles (%d movies, %d series) directly into MongoDB.",
         len(ops),
         movies_count,
         series_count,
     )
     return {"total": len(ops), "movies": movies_count, "series": series_count}
+
+
+async def cache_cinemeta_posters_to_minio(db: Database, concurrency: int = 24) -> dict[str, Any]:
+    """Downloads compact ~20KB small posters for all external-URL titles into local MinIO
+    and updates MongoDB `poster_key` to `posters/cm-<slug>.jpg` so every card loads in ~1ms locally.
+    """
+    s3 = get_s3_client()
+    existing_keys: set[str] = set()
+    paginator = s3.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=config.MINIO_BUCKET_NAME, Prefix="posters/cm-"):
+        for obj in page.get("Contents", []):
+            existing_keys.add(obj["Key"])
+
+    docs = list(
+        db["movies"].find(
+            {"poster_key": {"$regex": "^https?://"}},
+            {"_id": 1, "slug": 1, "poster_key": 1},
+        )
+    )
+    if not docs:
+        return {"pending": 0, "cached": 0, "reused": 0, "failed": 0, "bytes": 0}
+
+    sem = asyncio.Semaphore(concurrency)
+    cached = 0
+    reused = 0
+    failed = 0
+    total_bytes = 0
+    db_ops: list[UpdateOne] = []
+
+    async with httpx.AsyncClient(
+        headers={"User-Agent": "VesperStreamingPlatform/3.0"},
+        follow_redirects=True,
+        timeout=15.0,
+    ) as client:
+        async def _process(doc: dict[str, Any]) -> None:
+            nonlocal cached, reused, failed, total_bytes
+            slug = doc["slug"]
+            s3_key = f"posters/cm-{slug}.jpg"
+            if s3_key in existing_keys:
+                reused += 1
+                db_ops.append(UpdateOne({"_id": doc["_id"]}, {"$set": {"poster_key": s3_key}}))
+                return
+
+            raw_url = str(doc["poster_key"]).replace("/poster/medium/", "/poster/small/")
+            async with sem:
+                for attempt in range(2):
+                    try:
+                        r = await client.get(raw_url)
+                        if r.status_code == 200 and len(r.content) > 512:
+                            content = r.content
+                            ctype = r.headers.get("content-type", "image/jpeg").split(";")[0].strip() or "image/jpeg"
+                            await asyncio.to_thread(
+                                s3.put_object,
+                                Bucket=config.MINIO_BUCKET_NAME,
+                                Key=s3_key,
+                                Body=content,
+                                ContentType=ctype,
+                            )
+                            total_bytes += len(content)
+                            cached += 1
+                            db_ops.append(UpdateOne({"_id": doc["_id"]}, {"$set": {"poster_key": s3_key}}))
+                            return
+                    except Exception:
+                        if attempt == 0:
+                            await asyncio.sleep(0.4)
+                failed += 1
+
+        await asyncio.gather(*(_process(d) for d in docs))
+
+    if db_ops:
+        db["movies"].bulk_write(db_ops, ordered=False)
+
+    logger.info(
+        "Cached %d posters (%d reused, %d failed, %.2f MB) into local MinIO.",
+        cached,
+        reused,
+        failed,
+        total_bytes / (1024 * 1024),
+    )
+    return {
+        "pending": len(docs),
+        "cached": cached,
+        "reused": reused,
+        "failed": failed,
+        "mb": round(total_bytes / (1024 * 1024), 2),
+    }
