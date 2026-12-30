@@ -35,21 +35,25 @@ pub async fn get_playback_urls(
     Path(slug): Path<String>,
     Query(query): Query<PlaybackQuery>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    if let Some((media_type, imdb_id)) = parse_cinemeta_slug(&slug) {
-        let meta = fetch_live_meta_json(&state, &req_id, media_type, imdb_id).await?;
-        let trailer_url = meta.get("trailer_url").and_then(|v| v.as_str()).map(str::to_string);
-        return Ok(Json(json!({
-            "media_id": imdb_id,
-            "media_status": "ready",
-            "hls_url": serde_json::Value::Null,
-            "preview_clip_url": serde_json::Value::Null,
-            "key_url": serde_json::Value::Null,
-            "trailer_url": trailer_url,
-            "expires_in_sec": state.config.minio_presign_ttl_secs,
-        })));
-    }
-
-    let movie = find_movie_by_slug_or_id(&state.db, &slug).await?;
+    let movie = match find_movie_by_slug_or_id(&state.db, &slug).await {
+        Ok(m) => m,
+        Err(db_err) => {
+            if let Some((media_type, imdb_id)) = parse_cinemeta_slug(&slug) {
+                let meta = fetch_live_meta_json(&state, &req_id, media_type, imdb_id).await?;
+                let trailer_url = meta.get("trailer_url").and_then(|v| v.as_str()).map(str::to_string);
+                return Ok(Json(json!({
+                    "media_id": imdb_id,
+                    "media_status": "ready",
+                    "hls_url": serde_json::Value::Null,
+                    "preview_clip_url": serde_json::Value::Null,
+                    "key_url": serde_json::Value::Null,
+                    "trailer_url": trailer_url,
+                    "expires_in_sec": state.config.minio_presign_ttl_secs,
+                })));
+            }
+            return Err(db_err);
+        }
+    };
     let ttl = state.config.minio_presign_ttl_secs;
 
     if let Some(ep_id_str) = query.episode_id.as_deref().filter(|s| !s.is_empty()) {

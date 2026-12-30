@@ -124,12 +124,16 @@ pub async fn get_movie(
     headers: HeaderMap,
     Path(slug): Path<String>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    if let Some((media_type, imdb_id)) = parse_cinemeta_slug(&slug) {
-        let meta = fetch_live_meta_json(&state, &req_id, media_type, imdb_id).await?;
-        return Ok(Json(meta));
-    }
-
-    let movie = find_movie_by_slug_or_id(&state.db, &slug).await?;
+    let movie = match find_movie_by_slug_or_id(&state.db, &slug).await {
+        Ok(m) => m,
+        Err(db_err) => {
+            if let Some((media_type, imdb_id)) = parse_cinemeta_slug(&slug) {
+                let meta = fetch_live_meta_json(&state, &req_id, media_type, imdb_id).await?;
+                return Ok(Json(meta));
+            }
+            return Err(db_err);
+        }
+    };
     let oid = movie.id.unwrap_or_else(ObjectId::new);
 
     let in_wl = if let Some(user) = extract_optional_user(&headers, &state.config.jwt_secret) {

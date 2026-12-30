@@ -7,12 +7,18 @@ zero MongoDB/MinIO storage.
 """
 
 import asyncio
+import logging
 import re
 import time
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
 import httpx
+from pymongo import UpdateOne
+from pymongo.database import Database
+
+logger = logging.getLogger("vesper.cinemeta")
 
 CATALOG_BASE = "https://cinemeta-catalogs.strem.io/top/catalog"
 META_BASE = "https://v3-cinemeta.strem.io"
@@ -312,3 +318,142 @@ async def fetch_discover_meta(media_type: str, imdb_id: str) -> dict[str, Any] |
         if norm:
             _cache_set(cache_key, norm)
         return norm
+
+
+async def sync_cinemeta_to_mongodb(db: Database, max_skip: int = 200) -> dict[str, int]:
+    """One-time fast metadata sync from Cinemeta directly into MongoDB (zero image/video downloads).
+
+    Stores direct CDN poster/backdrop URLs and YouTube trailer links so the entire catalog
+    loads instantaneously from MongoDB with zero repeated external API calls.
+    """
+    urls: list[tuple[str, str]] = []
+    for mtype in ("movie", "series"):
+        for feed in ("top", "imdbRating"):
+            for skip in range(0, max_skip + 1, 50):
+                suffix = f"/skip={skip}.json" if skip > 0 else ".json"
+                urls.append((mtype, f"{CATALOG_BASE}/{mtype}/{feed}{suffix}"))
+
+    async with httpx.AsyncClient(
+        headers={"User-Agent": "VesperStreamingPlatform/3.0"},
+        follow_redirects=True,
+        timeout=20.0,
+    ) as client:
+        async def _fetch(mtype: str, u: str) -> tuple[str, list[dict[str, Any]]]:
+            try:
+                r = await client.get(u)
+                if r.status_code == 200:
+                    payload = r.json()
+                    metas = payload.get("metas") if isinstance(payload, dict) else []
+                    if isinstance(metas, list):
+                        return mtype, metas
+            except Exception as exc:
+                logger.warning("Cinemeta batch fetch skipped (%s): %s", u, exc)
+            return mtype, []
+
+        batches = await asyncio.gather(*(_fetch(m, u) for m, u in urls))
+
+    # Preserve existing core slugs that have local HLS streams or seeded episodes (e.g. interstellar, breaking-bad)
+    protected_by_title: dict[str, str] = {}
+    for doc in db["movies"].find(
+        {"$or": [{"hls_master_key": {"$ne": None}}, {"slug": "breaking-bad"}]},
+        {"slug": 1, "title": 1},
+    ):
+        if doc.get("title") and doc.get("slug"):
+            protected_by_title[doc["title"].strip().lower()] = doc["slug"]
+
+    # Remove old non-protected legacy/test titles so MongoDB reflects the clean Cinemeta catalog
+    protected_slugs = list(protected_by_title.values())
+    db["movies"].delete_many(
+        {
+            "source": {"$ne": "cinemeta"},
+            "slug": {"$nin": protected_slugs},
+        }
+    )
+
+    now = datetime.now(timezone.utc)
+    seen_keys: set[tuple[str, str]] = set()
+    ops: list[UpdateOne] = []
+    movies_count = 0
+    series_count = 0
+
+    for mtype, metas in batches:
+        for raw in metas:
+            if not isinstance(raw, dict):
+                continue
+            norm = _normalize_item(raw, default_type=mtype, include_episodes=False)
+            if not norm:
+                continue
+            dedup_key = (norm["media_type"], norm["title"].strip().lower())
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
+
+            target_slug = protected_by_title.get(norm["title"].strip().lower(), norm["slug"])
+            is_protected = target_slug in protected_slugs
+
+            if norm["media_type"] == "movie":
+                movies_count += 1
+            else:
+                series_count += 1
+
+            set_fields: dict[str, Any] = {
+                "title": norm["title"],
+                "media_type": norm["media_type"],
+                "description": norm["description"],
+                "release_year": norm["release_year"],
+                "genres": norm["genres"],
+                "rating": norm["rating"],
+                "duration_sec": norm["duration_sec"],
+                "poster_key": norm["poster_url"],
+                "backdrop_key": norm["backdrop_url"],
+                "trailer_url": norm["trailer_url"],
+                "actors": norm["actors"],
+                "directors": norm["directors"],
+                "seasons_count": norm["seasons_count"],
+                "source": "cinemeta",
+                "updated_at": now,
+            }
+            set_on_insert: dict[str, Any] = {
+                "slug": target_slug,
+                "raw_video_key": None,
+                "hls_master_key": None,
+                "hls_key_hex": None,
+                "preview_clip_key": None,
+                "media_status": "ready",
+                "transcode_job_id": None,
+                "featured": False,
+                "created_at": now,
+            }
+            if is_protected:
+                # Keep protected title's existing HLS/featured flags and local poster intact if desired,
+                # while updating trailer/metadata
+                set_fields.pop("poster_key", None)
+                set_fields.pop("backdrop_key", None)
+
+            ops.append(
+                UpdateOne(
+                    {"slug": target_slug},
+                    {"$set": set_fields, "$setOnInsert": set_on_insert},
+                    upsert=True,
+                )
+            )
+
+    if ops:
+        db["movies"].bulk_write(ops, ordered=False)
+
+    # Ensure at least one high-rated movie with a backdrop is marked featured
+    if db["movies"].count_documents({"featured": True}) == 0:
+        top_doc = db["movies"].find_one(
+            {"media_type": "movie", "backdrop_key": {"$ne": None}},
+            sort=[("rating", -1), ("release_year", -1)],
+        )
+        if top_doc:
+            db["movies"].update_one({"_id": top_doc["_id"]}, {"$set": {"featured": True}})
+
+    logger.info(
+        "Synced %d Cinemeta titles (%d movies, %d series) directly into MongoDB (0 media downloads).",
+        len(ops),
+        movies_count,
+        series_count,
+    )
+    return {"total": len(ops), "movies": movies_count, "series": series_count}

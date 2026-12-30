@@ -1,11 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
-import {
-  useDiscoverCatalogQuery,
-  useToggleWatchlistMutation,
-  useWatchlistQuery,
-} from '../api/queries';
+import { useMoviesQuery, useToggleWatchlistMutation, useWatchlistQuery } from '../api/queries';
 import type { Movie } from '../types';
 
 const KX = [-6, 5, -4, 6, -5, 4, -6, 5];
@@ -13,58 +9,21 @@ const KY = [3, -5, 4, -3, 5, -4, 3, -5];
 
 /**
  * Screening Room:
- * - 100% Live Cinemeta Global Catalog (movies + series) with automatic infinite scroll
+ * - Instant full catalog served directly from MongoDB (pre-synced from Cinemeta, zero live wait)
  * - Desktop: Real-time cursor flashlight spotlight + hover muted trailer playback
  * - Mobile / Touch devices: IntersectionObserver automatically lights up the centered poster
  *   and plays its muted trailer preview.
  */
 export const ScreeningRoomPage: React.FC = () => {
   const [filterMode, setFilterMode] = useState<'all' | 'movie' | 'series'>('all');
-  const [liveSkip, setLiveSkip] = useState(0);
-  const [movies, setMovies] = useState<Movie[]>([]);
-  const loadMoreRef = useRef<HTMLDivElement | null>(null);
-
-  const { data: liveData, isFetching: liveFetching } = useDiscoverCatalogQuery({
-    media_type: filterMode,
-    feed: 'top',
-    skip: liveSkip,
-    limit: 50,
-  });
-
-  useEffect(() => {
-    if (!liveData?.items) return;
-    setMovies((prev) => {
-      if (liveSkip === 0) return liveData.items;
-      const seen = new Set(prev.map((m) => m.slug));
-      const merged = [...prev];
-      for (const item of liveData.items) {
-        if (!seen.has(item.slug)) {
-          seen.add(item.slug);
-          merged.push(item);
-        }
-      }
-      return merged;
-    });
-  }, [liveData, liveSkip]);
-
-  // Automatic infinite scroll — loads next batch seamlessly without clicking any button
-  useEffect(() => {
-    const sentinel = loadMoreRef.current;
-    if (!sentinel || !liveData?.has_more || liveFetching) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !liveFetching && liveData?.has_more) {
-          setLiveSkip((prev) => prev + 50);
-        }
-      },
-      { rootMargin: '600px 0px' }
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, [liveData?.has_more, liveFetching]);
-
+  const { data: allMovies = [] } = useMoviesQuery();
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
+
+  const movies = useMemo(() => {
+    if (filterMode === 'all') return allMovies;
+    return allMovies.filter((m) => m.media_type === filterMode);
+  }, [allMovies, filterMode]);
 
   const roomRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -170,13 +129,6 @@ export const ScreeningRoomPage: React.FC = () => {
       watchlist.some((w) => w.slug === selected.slug || w.id === selected.id)
     : false;
 
-  const switchFilter = (next: 'all' | 'movie' | 'series') => {
-    setFilterMode(next);
-    setLiveSkip(0);
-    setMovies([]);
-    setPlayingId(null);
-  };
-
   return (
     <section>
       <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
@@ -194,9 +146,12 @@ export const ScreeningRoomPage: React.FC = () => {
               key={mode}
               type="button"
               className={`btn-x${filterMode === mode ? ' sun' : ''}`}
-              onClick={() => switchFilter(mode)}
+              onClick={() => {
+                setFilterMode(mode);
+                setPlayingId(null);
+              }}
             >
-              {mode === 'all' ? `All (${movies.length})` : mode === 'movie' ? 'Movies' : 'Series'}
+              {mode === 'all' ? `All (${allMovies.length})` : mode === 'movie' ? 'Movies' : 'Series'}
             </button>
           ))}
         </div>
@@ -211,7 +166,11 @@ export const ScreeningRoomPage: React.FC = () => {
         {movies.map((m, i) => {
           const isPlaying = playingId === m.slug;
           const trailerPreview = isPlaying ? toTrailerPreviewUrl(m.trailer_url) : '';
-          const badgeLabel = m.trailer_url ? '● Trailer' : '● Teaser';
+          const badgeLabel = m.trailer_url
+            ? '● Trailer'
+            : m.preview_clip_url
+              ? '● 5s Clip'
+              : '● Teaser';
           return (
             <button
               key={m.slug}
@@ -245,7 +204,7 @@ export const ScreeningRoomPage: React.FC = () => {
                 ) : (
                   <span className="p-2">{m.title}</span>
                 )}
-                {isPlaying && trailerPreview && (
+                {isPlaying && trailerPreview ? (
                   <iframe
                     className="clip clip-embed"
                     src={trailerPreview}
@@ -254,6 +213,18 @@ export const ScreeningRoomPage: React.FC = () => {
                     tabIndex={-1}
                     aria-hidden="true"
                   />
+                ) : (
+                  isPlaying &&
+                  m.preview_clip_url && (
+                    <video
+                      className="clip"
+                      src={m.preview_clip_url}
+                      muted
+                      loop
+                      autoPlay
+                      playsInline
+                    />
+                  )
                 )}
                 <i className="bars" />
                 <span className="tag">{badgeLabel}</span>
@@ -263,10 +234,6 @@ export const ScreeningRoomPage: React.FC = () => {
             </button>
           );
         })}
-      </div>
-
-      <div ref={loadMoreRef} className="text-center py-4">
-        {liveFetching && <span className="chip">Loading more reels…</span>}
       </div>
 
       <dialog
@@ -299,7 +266,7 @@ export const ScreeningRoomPage: React.FC = () => {
                   {selected.poster_url && (
                     <img className="art" src={selected.poster_url} alt={selected.title} />
                   )}
-                  {selected.trailer_url && (
+                  {selected.trailer_url ? (
                     <iframe
                       className="clip clip-spot"
                       src={toYouTubeEmbedUrl(selected.trailer_url, true)}
@@ -307,6 +274,17 @@ export const ScreeningRoomPage: React.FC = () => {
                       allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
                       allowFullScreen
                     />
+                  ) : (
+                    selected.preview_clip_url && (
+                      <video
+                        className="clip"
+                        src={selected.preview_clip_url}
+                        muted
+                        loop
+                        autoPlay
+                        playsInline
+                      />
+                    )
                   )}
                   <i className="bars" />
                   <span className="tag">{selected.trailer_url ? '● Trailer' : '● Teaser'}</span>
@@ -325,7 +303,7 @@ export const ScreeningRoomPage: React.FC = () => {
                 <p>{selected.description}</p>
                 <div className="d-flex flex-wrap gap-2">
                   <Link className="btn-x sun" to={`/watch/${selected.slug}`} onClick={closeSpotlight}>
-                    Watch trailer
+                    Watch now
                   </Link>
                   <Link className="btn-x sea" to={`/movie/${selected.slug}`} onClick={closeSpotlight}>
                     Details

@@ -9,7 +9,7 @@ from pymongo import MongoClient
 
 from . import config
 from .assistant import stream_assistant_sse
-from .cinemeta import fetch_discover_catalog, fetch_discover_meta
+from .cinemeta import fetch_discover_catalog, fetch_discover_meta, sync_cinemeta_to_mongodb
 from .consumer import AsyncRabbitConsumers
 from .importer import enrich_missing_trailers, get_available_sources, sync_catalog
 from .logging_ctx import request_id_var, setup_logging
@@ -28,6 +28,11 @@ consumers = AsyncRabbitConsumers(db, batcher)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     run_startup_init(db)
+    if db["movies"].count_documents({"source": "cinemeta"}) < 100:
+        try:
+            await sync_cinemeta_to_mongodb(db)
+        except Exception as exc:
+            logger.warning("Initial Cinemeta MongoDB sync skipped: %s", exc)
     batcher.start()
     await consumers.start()
     logger.info("Vesper v3.0 Python Media & AI Worker ready.")
@@ -146,3 +151,8 @@ async def discover_meta(media_type: str, imdb_id: str):
     if not item:
         raise HTTPException(status_code=404, detail="Title not found in live catalog")
     return item
+
+
+@app.post("/discover/sync-db")
+async def discover_sync_db(max_skip: int = 200):
+    return await sync_cinemeta_to_mongodb(db, max_skip=max_skip)
