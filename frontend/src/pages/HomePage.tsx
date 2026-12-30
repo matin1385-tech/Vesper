@@ -29,9 +29,7 @@ function groupShelves(movies: Movie[]): [string, Movie[]][] {
     list.push(m);
     buckets.set(primary, list);
   }
-  return Array.from(buckets.entries())
-    .sort((a, b) => b[1].length - a[1].length)
-    .slice(0, 6);
+  return Array.from(buckets.entries()).sort((a, b) => b[1].length - a[1].length);
 }
 
 export const HomePage: React.FC = () => {
@@ -221,7 +219,7 @@ export const HomePage: React.FC = () => {
             <section className="mb-4" key={genreName}>
               <h3 className="h6">{genreName}</h3>
               <div className="shelf">
-                {list.slice(0, 18).map((m) => (
+                {list.map((m) => (
                   <Link
                     key={m.slug}
                     className="hang"
@@ -242,13 +240,6 @@ export const HomePage: React.FC = () => {
               </div>
             </section>
           ))}
-
-          <h3 className="h5 mt-4 mb-3">Explore everything</h3>
-          <div className="cards">
-            {movies.map((m) => (
-              <MovieCard key={m.slug} movie={m} />
-            ))}
-          </div>
         </div>
       )}
 
