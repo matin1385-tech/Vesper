@@ -155,10 +155,35 @@ pub async fn get_movie(
             .sort(doc! { "season_number": 1, "episode_number": 1 })
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-        let eps: Vec<EpisodeDoc> = cur
+        let mut eps: Vec<EpisodeDoc> = cur
             .try_collect()
             .await
             .map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+        // Lazily hydrate seasons & episodes ONCE for mirrored Cinemeta series when first opened
+        if eps.is_empty() && movie.slug.starts_with("cm-series-") {
+            let hydrate_url = format!(
+                "{}/discover/hydrate-series/{}",
+                state.config.worker_url, movie.slug
+            );
+            let _ = state
+                .http
+                .post(&hydrate_url)
+                .header(crate::middleware::REQUEST_ID_HEADER, &req_id)
+                .timeout(std::time::Duration::from_secs(15))
+                .send()
+                .await;
+            if let Ok(cur2) = ep_col
+                .find(doc! { "movie_id": oid })
+                .sort(doc! { "season_number": 1, "episode_number": 1 })
+                .await
+            {
+                if let Ok(hydrated) = cur2.try_collect::<Vec<EpisodeDoc>>().await {
+                    eps = hydrated;
+                }
+            }
+        }
+
         Some(
             eps.into_iter()
                 .map(|e| episode_to_response(e, &state.config))

@@ -6,17 +6,19 @@ import { ContinueWatchingRow } from '../components/ContinueWatchingRow';
 import { FilterBar } from '../components/FilterBar';
 import { MovieCard } from '../components/MovieCard';
 import type { Movie, MovieFilters } from '../types';
+import { collapseFranchiseMovies, type GroupedEntry } from '../utils/franchises';
 
 function isReadyLocalPoster(m: Movie): boolean {
   return Boolean(m.poster_url && m.poster_url.includes('/posters/'));
 }
 
-function groupShelves(movies: Movie[]): [string, Movie[]][] {
-  const buckets = new Map<string, Movie[]>();
-  for (const m of movies) {
+function groupShelves(entries: GroupedEntry[]): [string, GroupedEntry[]][] {
+  const buckets = new Map<string, GroupedEntry[]>();
+  for (const entry of entries) {
+    const m = entry.movie;
     const primary = m.genres[0] || (m.media_type === 'series' ? 'Series' : 'Featured');
     const list = buckets.get(primary) ?? [];
-    list.push(m);
+    list.push(entry);
     buckets.set(primary, list);
   }
   return Array.from(buckets.entries())
@@ -127,7 +129,17 @@ export const HomePage: React.FC = () => {
     return Array.from(set).sort();
   }, [allMovies]);
 
-  const shelves = useMemo(() => groupShelves(curatedTopMovies), [curatedTopMovies]);
+  const groupedCurated = useMemo(
+    () => collapseFranchiseMovies(curatedTopMovies),
+    [curatedTopMovies]
+  );
+
+  const groupedActive = useMemo(
+    () => collapseFranchiseMovies(activeResults),
+    [activeResults]
+  );
+
+  const shelves = useMemo(() => groupShelves(groupedCurated), [groupedCurated]);
 
   return (
     <section>
@@ -188,8 +200,8 @@ export const HomePage: React.FC = () => {
       ) : hasActiveFilters ? (
         <>
           <div className="cards">
-            {activeResults.slice(0, visibleCount).map((m) => (
-              <MovieCard key={m.slug} movie={m} />
+            {groupedActive.slice(0, visibleCount).map(({ movie: m, partsCount }) => (
+              <MovieCard key={m.slug} movie={m} partsCount={partsCount} />
             ))}
           </div>
           <div ref={moreRef} style={{ height: 1 }} />
@@ -200,7 +212,7 @@ export const HomePage: React.FC = () => {
             <section className="mb-4" key={genreName}>
               <h3 className="h6">{genreName}</h3>
               <div className="shelf">
-                {list.slice(0, 16).map((m) => (
+                {list.slice(0, 16).map(({ movie: m, partsCount }) => (
                   <Link
                     key={m.slug}
                     className="hang"
@@ -219,7 +231,12 @@ export const HomePage: React.FC = () => {
                       ) : (
                         <span className="p-2">{m.title}</span>
                       )}
-                      {m.rating != null && <span className="score">★ {m.rating}</span>}
+                      {m.rating != null && (
+                        <span className="score">
+                          ★ {m.rating}
+                          {partsCount > 1 ? ` · ${partsCount}P` : ''}
+                        </span>
+                      )}
                     </div>
                     <b>{m.title}</b>
                   </Link>

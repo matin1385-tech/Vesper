@@ -1,21 +1,34 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useMovieDetailQuery, useToggleWatchlistMutation, useWatchlistQuery } from '../api/queries';
+import { toThumbUrl } from '../api/client';
+import {
+  useMovieDetailQuery,
+  useMoviesQuery,
+  useToggleWatchlistMutation,
+  useWatchlistQuery,
+} from '../api/queries';
 import { ReviewSection } from '../components/ReviewSection';
 import { TrailerModal } from '../components/TrailerModal';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
+import { getMovieParts } from '../utils/franchises';
 
 export const MovieDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const { user } = useAuth();
   const { lowMotion } = usePreferences();
   const { data: movie, isLoading, isError } = useMovieDetailQuery(slug);
+  const { data: allMovies = [] } = useMoviesQuery();
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [selectedSeason, setSelectedSeason] = useState(1);
   const posterRef = useRef<HTMLDivElement | null>(null);
+
+  const franchiseParts = useMemo(
+    () => (movie ? getMovieParts(movie, allMovies) : []),
+    [movie, allMovies]
+  );
 
   const seasons = useMemo(() => {
     const eps = movie?.episodes ?? [];
@@ -108,7 +121,9 @@ export const MovieDetailPage: React.FC = () => {
               ))}
               {movie.has_hls && <span className="chip score">HLS Stream Ready</span>}
             </p>
-            <p className="lead">{movie.description}</p>
+            <div className="lead" style={{ whiteSpace: 'pre-line' }}>
+              {movie.description}
+            </div>
 
             <h2 className="h6 mt-4">Actors</h2>
             <p>{movie.actors.length > 0 ? movie.actors.join(', ') : 'N/A'}</p>
@@ -146,6 +161,45 @@ export const MovieDetailPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {movie.media_type === 'movie' && franchiseParts.length > 1 && (
+        <section className="glass p-4 mt-4">
+          <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h2 className="h5 m-0">Parts in this Collection ({franchiseParts.length})</h2>
+          </div>
+          <div className="d-flex flex-wrap gap-3">
+            {franchiseParts.map((part, idx) => {
+              const isCurrent = part.slug === movie.slug;
+              return (
+                <Link
+                  key={part.slug}
+                  to={`/movie/${part.slug}`}
+                  className={`glass p-2 d-flex align-items-center gap-3 text-decoration-none${isCurrent ? ' border border-warning' : ''}`}
+                  style={{ minWidth: 240, maxWidth: 320, borderRadius: 14 }}
+                >
+                  {part.poster_url && (
+                    <img
+                      src={toThumbUrl(part.poster_url)}
+                      alt={part.title}
+                      loading="lazy"
+                      style={{ width: 52, height: 78, objectFit: 'cover', borderRadius: 8 }}
+                    />
+                  )}
+                  <div className="text-white">
+                    <div className="small opacity-75">
+                      Part {idx + 1} · {part.release_year}
+                    </div>
+                    <div className="fw-bold">{part.title}</div>
+                    {part.rating != null && (
+                      <div className="small text-warning">★ {part.rating}</div>
+                    )}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {movie.media_type === 'series' && seasons.length > 0 && (
         <section className="glass p-4 mt-4">

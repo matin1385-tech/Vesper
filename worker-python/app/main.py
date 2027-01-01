@@ -13,8 +13,10 @@ from .assistant import stream_assistant_sse
 from .cinemeta import (
     cache_cinemeta_posters_to_minio,
     drip_cache_missing_posters,
+    enrich_catalog_descriptions,
     fetch_discover_catalog,
     fetch_discover_meta,
+    hydrate_series_episodes,
     sync_cinemeta_to_mongodb,
 )
 from .consumer import AsyncRabbitConsumers
@@ -40,6 +42,7 @@ async def lifespan(app: FastAPI):
             await sync_cinemeta_to_mongodb(db)
         except Exception as exc:
             logger.warning("Initial Cinemeta MongoDB sync skipped: %s", exc)
+    enrich_catalog_descriptions(db)
     batcher.start()
     await consumers.start()
     drip_task = asyncio.create_task(drip_cache_missing_posters(db))
@@ -165,5 +168,16 @@ async def discover_meta(media_type: str, imdb_id: str):
 @app.post("/discover/sync-db")
 async def discover_sync_db(max_skip: int = 450, cache_posters: bool = True):
     meta_res = await sync_cinemeta_to_mongodb(db, max_skip=max_skip, include_genres=True)
+    desc_res = enrich_catalog_descriptions(db)
     poster_res = await cache_cinemeta_posters_to_minio(db) if cache_posters else None
-    return {"catalog": meta_res, "posters": poster_res}
+    return {"catalog": meta_res, "descriptions": desc_res, "posters": poster_res}
+
+
+@app.post("/discover/hydrate-series/{slug}")
+async def discover_hydrate_series(slug: str):
+    return await hydrate_series_episodes(db, slug)
+
+
+@app.post("/discover/enrich-descriptions")
+def discover_enrich_descriptions():
+    return enrich_catalog_descriptions(db)

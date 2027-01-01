@@ -575,6 +575,207 @@ async def cache_cinemeta_posters_to_minio(db: Database, concurrency: int = 24) -
     }
 
 
+GENRE_STORY_NOTES: dict[str, str] = {
+    "Drama": "emotionally resonant character arcs, human conflict, and layered dramatic tension",
+    "Crime": "high-stakes criminal underworlds, moral ambiguity, investigations, and gritty realism",
+    "Thriller": "relentless suspense, psychological pressure, sharp twists, and edge-of-your-seat pacing",
+    "Sci-Fi": "imaginative futuristic world-building, speculative science, and thought-provoking philosophical dilemmas",
+    "Action": "kinetic set pieces, tactical choreography, high-energy confrontations, and heroic momentum",
+    "Adventure": "sweeping journeys, uncharted worlds, discovery, and high-spirited escapism",
+    "Comedy": "witty dialogue, sharp comedic timing, memorable ensemble chemistry, and lighthearted charm",
+    "Mystery": "intricate puzzles, hidden motives, clues unfolding layer by layer, and investigative intrigue",
+    "Fantasy": "mythic lore, magical realms, epic quests, and atmospheric world design",
+    "Horror": "creeping dread, eerie atmosphere, psychological terror, and chilling surprises",
+    "Animation": "expressive visual artistry, imaginative storytelling, and crafted world-building for all ages",
+    "Romance": "intimate emotional chemistry, heartfelt turning points, and character-driven relationships",
+    "War": "visceral battlefield realism, brotherhood under fire, sacrifice, and historical weight",
+    "History": "authentic period detail, pivotal real-world eras, and sweeping historical perspective",
+    "Biography": "an intimate portrait of real-life ambition, struggle, and defining turning points",
+    "Documentary": "in-depth real-world investigation, compelling firsthand perspectives, and eye-opening insights",
+    "Family": "warmth, accessible adventure, humor, and meaningful lessons shared across generations",
+}
+
+
+def build_rich_description(doc: dict[str, Any]) -> str:
+    """Expands a short 1-sentence blurb into a rich, multi-paragraph synopsis & thematic profile
+    tailored for detailed browsing and TF-IDF/AI recommendation matching.
+    """
+    base = str(doc.get("description") or "").strip()
+    if len(base) >= 420:
+        return base
+
+    title = str(doc.get("title") or "This title").strip()
+    mtype = "series" if doc.get("media_type") == "series" else "movie"
+    year = doc.get("release_year") or 2024
+    rating = doc.get("rating")
+    genres = [str(g).strip() for g in (doc.get("genres") or []) if str(g).strip()]
+    actors = [str(a).strip() for a in (doc.get("actors") or []) if str(a).strip()]
+    directors = [str(d).strip() for d in (doc.get("directors") or []) if str(d).strip()]
+    seasons = int(doc.get("seasons_count") or 0)
+    duration_min = int((doc.get("duration_sec") or (2700 if mtype == "series" else 6900)) // 60)
+
+    if not base or base.endswith("via Cinemeta."):
+        genre_label = ", ".join(genres[:3]) if genres else "cinema"
+        base = f"{title} ({year}) is a {genre_label} {mtype} that blends compelling storytelling with memorable performances."
+
+    # Paragraph 2: Atmosphere, narrative craft, cast/directors & format
+    theme_phrases = [GENRE_STORY_NOTES[g] for g in genres if g in GENRE_STORY_NOTES][:3]
+    if theme_phrases:
+        themes_text = "; ".join(theme_phrases)
+    else:
+        themes_text = "immersive storytelling, memorable character development, and distinct cinematic atmosphere"
+
+    p2_parts: list[str] = []
+    if mtype == "series":
+        season_phrase = f"spanning {seasons} season{'s' if seasons != 1 else ''}" if seasons > 0 else "crafted for serialized binge-watching"
+        p2_parts.append(
+            f"As a {year} television series {season_phrase} (roughly {duration_min} minutes per episode), "
+            f"{title} stands out for its {themes_text}."
+        )
+    else:
+        p2_parts.append(
+            f"Released in {year} with a runtime of approximately {duration_min} minutes, "
+            f"{title} weaves together {themes_text}."
+        )
+
+    if directors and actors:
+        p2_parts.append(
+            f"Guided by {', '.join(directors[:2])} and anchored by performances from {', '.join(actors[:4])}, "
+            f"every scene deepens the emotional stakes and visual mood."
+        )
+    elif actors:
+        p2_parts.append(
+            f"Led by a strong cast featuring {', '.join(actors[:4])}, "
+            f"the character dynamics keep the narrative engaging from start to finish."
+        )
+    elif directors:
+        p2_parts.append(
+            f"Directed by {', '.join(directors[:2])}, the visual direction reinforces its signature tone and pacing."
+        )
+
+    # Paragraph 3: Recommendation profile & viewer mood cues (super useful for AI recommendations!)
+    genre_tags = ", ".join(genres[:4]).lower() if genres else "character-driven storytelling"
+    acclaim = (
+        f"critically acclaimed (IMDb {rating}/10) "
+        if isinstance(rating, (int, float)) and rating >= 8.0
+        else (f"highly rated (IMDb {rating}/10) " if isinstance(rating, (int, float)) and rating >= 7.5 else "")
+    )
+    if mtype == "series":
+        p3 = (
+            f"Recommended for viewers seeking {acclaim}binge-worthy {genre_tags} series with rich long-form "
+            f"character evolution, cliffhangers, and immersive multi-episode storytelling."
+        )
+    else:
+        p3 = (
+            f"Recommended for viewers looking for {acclaim}{genre_tags} cinema with strong atmosphere, "
+            f"memorable themes, and rewarding rewatch value."
+        )
+
+    return f"{base}\n\n{' '.join(p2_parts)}\n\n{p3}"
+
+
+def enrich_catalog_descriptions(db: Database) -> dict[str, int]:
+    """Enriches all short descriptions in MongoDB (especially series) in-place with zero external requests."""
+    docs = list(
+        db["movies"].find(
+            {},
+            {
+                "_id": 1,
+                "title": 1,
+                "media_type": 1,
+                "description": 1,
+                "release_year": 1,
+                "rating": 1,
+                "genres": 1,
+                "actors": 1,
+                "directors": 1,
+                "seasons_count": 1,
+                "duration_sec": 1,
+            },
+        )
+    )
+    ops: list[UpdateOne] = []
+    for d in docs:
+        old_desc = str(d.get("description") or "").strip()
+        if len(old_desc) >= 420:
+            continue
+        new_desc = build_rich_description(d)
+        if new_desc != old_desc:
+            ops.append(UpdateOne({"_id": d["_id"]}, {"$set": {"description": new_desc}}))
+    if ops:
+        db["movies"].bulk_write(ops, ordered=False)
+    logger.info("Enriched %d catalog descriptions in MongoDB.", len(ops))
+    return {"checked": len(docs), "enriched": len(ops)}
+
+
+async def hydrate_series_episodes(db: Database, slug: str) -> dict[str, Any]:
+    """Lazily fetches full seasons & episodes for a mirrored Cinemeta series ONCE and stores them in MongoDB."""
+    movie = db["movies"].find_one({"slug": slug})
+    if not movie or movie.get("media_type") != "series":
+        return {"hydrated": 0, "seasons": 0}
+
+    oid = movie["_id"]
+    existing_count = db["episodes"].count_documents({"movie_id": oid})
+    if existing_count > 0:
+        return {"hydrated": existing_count, "seasons": movie.get("seasons_count", 1), "cached": True}
+
+    if not slug.startswith("cm-series-"):
+        return {"hydrated": 0, "seasons": movie.get("seasons_count", 1)}
+
+    imdb_id = slug.removeprefix("cm-series-")
+    meta = await fetch_discover_meta("series", imdb_id)
+    if not meta:
+        return {"hydrated": 0, "seasons": movie.get("seasons_count", 1)}
+
+    eps = meta.get("episodes") or []
+    ops: list[UpdateOne] = []
+    seasons_set: set[int] = set()
+    for ep in eps:
+        s_num = int(ep.get("season_number") or 1)
+        e_num = int(ep.get("episode_number") or 1)
+        seasons_set.add(s_num)
+        ep_desc = (ep.get("description") or "").strip() or (
+            f"Season {s_num}, Episode {e_num} of {movie.get('title', '')}."
+        )
+        ops.append(
+            UpdateOne(
+                {"movie_id": oid, "season_number": s_num, "episode_number": e_num},
+                {
+                    "$set": {
+                        "title": ep.get("title") or f"Episode {e_num}",
+                        "description": ep_desc,
+                        "duration_sec": int(ep.get("duration_sec") or movie.get("duration_sec") or 2700),
+                        "still_key": ep.get("still_url") or movie.get("backdrop_key") or movie.get("poster_key"),
+                    },
+                    "$setOnInsert": {
+                        "movie_id": oid,
+                        "season_number": s_num,
+                        "episode_number": e_num,
+                        "raw_video_key": None,
+                        "hls_master_key": None,
+                        "hls_key_hex": None,
+                        "preview_clip_key": None,
+                        "media_status": "ready",
+                        "transcode_job_id": None,
+                    },
+                },
+                upsert=True,
+            )
+        )
+
+    if ops:
+        db["episodes"].bulk_write(ops, ordered=False)
+
+    seasons_count = len(seasons_set) or int(meta.get("seasons_count") or 1)
+    updates: dict[str, Any] = {"seasons_count": seasons_count}
+    if meta.get("description") and len(meta["description"]) > 120:
+        enriched_doc = {**movie, "description": meta["description"], "seasons_count": seasons_count}
+        updates["description"] = build_rich_description(enriched_doc)
+    db["movies"].update_one({"_id": oid}, {"$set": updates})
+    logger.info("Hydrated %d episodes across %d seasons for %s.", len(ops), seasons_count, slug)
+    return {"hydrated": len(ops), "seasons": seasons_count}
+
+
 async def drip_cache_missing_posters(db: Database, batch_size: int = 5, interval_sec: float = 180.0) -> None:
     """Background gentle drip: caches up to `batch_size` missing posters every `interval_sec`
     so the catalog slowly reaches 100% local MinIO posters with zero noticeable load.

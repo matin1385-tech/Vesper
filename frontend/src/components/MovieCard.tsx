@@ -8,9 +8,14 @@ import type { Movie } from '../types';
 interface MovieCardProps {
   movie: Movie;
   removeMode?: boolean;
+  partsCount?: number;
 }
 
-export const MovieCard: React.FC<MovieCardProps> = ({ movie, removeMode = false }) => {
+export const MovieCard: React.FC<MovieCardProps> = ({
+  movie,
+  removeMode = false,
+  partsCount = 1,
+}) => {
   const { lowMotion } = usePreferences();
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
@@ -58,7 +63,15 @@ export const MovieCard: React.FC<MovieCardProps> = ({ movie, removeMode = false 
           <b>{movie.title}</b>
           <span>
             <i>{movie.release_year}</i>
-            <i>{movie.media_type === 'series' ? 'Series' : movie.genres[0] ?? 'Film'}</i>
+            <i>
+              {partsCount > 1
+                ? `${partsCount} Parts`
+                : movie.media_type === 'series'
+                  ? movie.seasons_count > 1
+                    ? `${movie.seasons_count} Seasons`
+                    : 'Series'
+                  : movie.genres[0] ?? 'Film'}
+            </i>
           </span>
           <em>Details</em>
         </span>

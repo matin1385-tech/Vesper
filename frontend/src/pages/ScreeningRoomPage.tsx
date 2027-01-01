@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { toThumbUrl, toTrailerPreviewUrl, toYouTubeEmbedUrl } from '../api/client';
 import { useMoviesQuery, useToggleWatchlistMutation, useWatchlistQuery } from '../api/queries';
 import type { Movie } from '../types';
+import { collapseFranchiseMovies } from '../utils/franchises';
 
 const KX = [-6, 5, -4, 6, -5, 4, -6, 5];
 const KY = [3, -5, 4, -3, 5, -4, 3, -5];
@@ -26,7 +27,8 @@ export const ScreeningRoomPage: React.FC = () => {
     const top = allMovies.filter(
       (m) => (m.rating ?? 0) >= 7.5 && Boolean(m.poster_url && m.poster_url.includes('/posters/'))
     );
-    return top.length >= 20 ? top : allMovies;
+    const base = top.length >= 20 ? top : allMovies;
+    return collapseFranchiseMovies(base).map((e) => e.movie);
   }, [allMovies]);
 
   const movies = useMemo(() => {
