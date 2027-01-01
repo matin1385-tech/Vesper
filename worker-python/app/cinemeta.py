@@ -815,6 +815,130 @@ async def hydrate_series_episodes(db: Database, slug: str, force: bool = False) 
     return {"hydrated": len(ops), "seasons": seasons_count}
 
 
+FRANCHISE_SEARCH_QUERIES: tuple[str, ...] = (
+    "The Godfather",
+    "The Hobbit",
+    "Harry Potter",
+    "The Matrix",
+    "Star Wars",
+    "Pirates of the Caribbean",
+    "Mission Impossible",
+    "John Wick",
+    "Guardians of the Galaxy",
+    "Iron Man",
+    "Toy Story",
+    "Shrek",
+    "Kung Fu Panda",
+    "How to Train Your Dragon",
+    "Inside Out",
+    "Avatar",
+    "Kill Bill",
+    "Back to the Future",
+    "Indiana Jones",
+    "Jurassic Park",
+    "Deadpool",
+    "Rocky",
+    "Creed",
+    "Alien",
+    "Paddington",
+    "Mad Max",
+    "Terminator",
+)
+
+
+async def complete_franchise_parts(db: Database) -> dict[str, int]:
+    """Fetches missing sequel/part entries for major multi-part movie franchises via Cinemeta search,
+    upserts them into MongoDB with enriched descriptions, and preserves all existing local data.
+    """
+    existing_slugs = {d["slug"] for d in db["movies"].find({}, {"slug": 1})}
+    existing_titles = {
+        (d.get("media_type"), (d.get("title") or "").strip().lower())
+        for d in db["movies"].find({}, {"media_type": 1, "title": 1})
+    }
+
+    sem = asyncio.Semaphore(8)
+    async with httpx.AsyncClient(
+        headers={"User-Agent": "VesperStreamingPlatform/3.0"},
+        follow_redirects=True,
+        timeout=15.0,
+    ) as client:
+        async def _search(q: str) -> list[dict[str, Any]]:
+            async with sem:
+                try:
+                    r = await client.get(f"{META_BASE}/catalog/movie/top/search={quote(q)}.json")
+                    if r.status_code == 200:
+                        metas = (r.json() or {}).get("metas") or []
+                        return [m for m in metas if isinstance(m, dict)]
+                except Exception as exc:
+                    logger.debug("Franchise search skipped (%s): %s", q, exc)
+                return []
+
+        results = await asyncio.gather(*(_search(q) for q in FRANCHISE_SEARCH_QUERIES))
+
+    now = datetime.now(timezone.utc)
+    ops: list[UpdateOne] = []
+    added = 0
+    for q, metas in zip(FRANCHISE_SEARCH_QUERIES, results):
+        q_root = q.lower().replace(":", "").strip()
+        for raw in metas:
+            norm = _normalize_item(raw, default_type="movie", include_episodes=False)
+            if not norm:
+                continue
+            title_low = norm["title"].lower().replace(":", "")
+            # Only ingest genuine franchise entries matching the query root (avoid unrelated search noise)
+            if q_root not in title_low and not (q == "Alien" and title_low.startswith("aliens")):
+                continue
+            if norm["slug"] in existing_slugs or ("movie", norm["title"].strip().lower()) in existing_titles:
+                continue
+            existing_slugs.add(norm["slug"])
+            existing_titles.add(("movie", norm["title"].strip().lower()))
+            added += 1
+
+            doc_fields: dict[str, Any] = {
+                "title": norm["title"],
+                "media_type": "movie",
+                "description": build_rich_description(norm),
+                "release_year": norm["release_year"],
+                "genres": norm["genres"],
+                "rating": norm["rating"],
+                "duration_sec": norm["duration_sec"],
+                "poster_key": norm["poster_url"],
+                "backdrop_key": norm["backdrop_url"],
+                "trailer_url": norm["trailer_url"],
+                "actors": norm["actors"],
+                "directors": norm["directors"],
+                "seasons_count": 0,
+                "imdb_id": str(raw.get("imdb_id") or raw.get("id") or "").strip() or None,
+                "source": "cinemeta",
+                "updated_at": now,
+            }
+            ops.append(
+                UpdateOne(
+                    {"slug": norm["slug"]},
+                    {
+                        "$set": doc_fields,
+                        "$setOnInsert": {
+                            "slug": norm["slug"],
+                            "raw_video_key": None,
+                            "hls_master_key": None,
+                            "hls_key_hex": None,
+                            "preview_clip_key": None,
+                            "media_status": "ready",
+                            "transcode_job_id": None,
+                            "featured": False,
+                            "created_at": now,
+                        },
+                    },
+                    upsert=True,
+                )
+            )
+
+    if ops:
+        db["movies"].bulk_write(ops, ordered=False)
+    logger.info("Added %d missing multi-part movie franchise entries to MongoDB.", added)
+    return {"added": added}
+
+
 async def drip_cache_missing_posters(db: Database, batch_size: int = 5, interval_sec: float = 180.0) -> None:
     """Background gentle drip: caches up to `batch_size` missing posters every `interval_sec`
     so the catalog slowly reaches 100% local MinIO posters with zero noticeable load.
