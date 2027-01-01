@@ -146,8 +146,21 @@ export function collapseFranchiseMovies(movies: Movie[]): GroupedEntry[] {
   });
 }
 
+const SPECIAL_NOISE_RE =
+  /\b(special|behind[- ]the[- ]scenes|first look|a look inside|revisited|making of|premiere|funday football|enigma|defence|swedolation|of green bay|of disco|and the mob|advisor|purusha|spongebob|musical|vs\?\?\?)\b/i;
+
+function isRealFeaturePart(m: Movie): boolean {
+  if (m.media_type !== 'movie') return false;
+  if (m.genres.some((g) => g.toLowerCase() === 'documentary')) return false;
+  if (SPECIAL_NOISE_RE.test(m.title)) return false;
+  // Require a real IMDb rating unless it's an upcoming release (>= 2025)
+  if (m.rating == null && m.release_year < 2025) return false;
+  return true;
+}
+
 /**
- * Given a movie on MovieDetailPage, finds all parts in the same franchise sorted by release year.
+ * Given a movie on MovieDetailPage, finds all real feature-film parts in the same franchise
+ * sorted chronologically by release year (filtering out specials & documentaries).
  */
 export function getMovieParts(movie: Movie, allMovies: Movie[]): Movie[] {
   if (movie.media_type !== 'movie') return [];
@@ -156,7 +169,10 @@ export function getMovieParts(movie: Movie, allMovies: Movie[]): Movie[] {
   if (targetKey.startsWith('movie:')) return [];
 
   const matches = allMovies.filter(
-    (m) => m.media_type === 'movie' && computeFranchiseKey(m, colonCounts) === targetKey
+    (m) =>
+      m.media_type === 'movie' &&
+      computeFranchiseKey(m, colonCounts) === targetKey &&
+      (m.slug === movie.slug || isRealFeaturePart(m))
   );
   if (matches.length < 2) return [];
   return [...matches].sort(
