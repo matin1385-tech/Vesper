@@ -157,12 +157,24 @@ def _normalize_item(meta: dict[str, Any], default_type: str = "movie", include_e
             seasons_count = len(seasons_set) or 1
             if include_episodes:
                 episodes = []
-                for idx, v in enumerate(raw_videos[:80]):
+                for idx, v in enumerate(raw_videos):
                     if not isinstance(v, dict):
                         continue
-                    s_num = int(v.get("season") or 1)
-                    e_num = int(v.get("episode") or v.get("number") or (idx + 1))
+                    raw_s = v.get("season")
+                    if raw_s is None:
+                        continue
+                    try:
+                        s_num = int(raw_s)
+                    except (TypeError, ValueError):
+                        continue
                     if s_num <= 0:
+                        continue
+                    raw_e = v.get("episode") if v.get("episode") is not None else v.get("number")
+                    try:
+                        e_num = int(raw_e) if raw_e is not None else (idx + 1)
+                    except (TypeError, ValueError):
+                        e_num = idx + 1
+                    if e_num <= 0:
                         continue
                     episodes.append(
                         {
@@ -708,15 +720,15 @@ def enrich_catalog_descriptions(db: Database) -> dict[str, int]:
     return {"checked": len(docs), "enriched": len(ops)}
 
 
-async def hydrate_series_episodes(db: Database, slug: str) -> dict[str, Any]:
-    """Lazily fetches full seasons & episodes for a mirrored Cinemeta series ONCE and stores them in MongoDB."""
+async def hydrate_series_episodes(db: Database, slug: str, force: bool = False) -> dict[str, Any]:
+    """Lazily fetches ALL seasons & episodes for a mirrored Cinemeta series ONCE and stores them in MongoDB."""
     movie = db["movies"].find_one({"slug": slug})
     if not movie or movie.get("media_type") != "series":
         return {"hydrated": 0, "seasons": 0}
 
     oid = movie["_id"]
     existing_count = db["episodes"].count_documents({"movie_id": oid})
-    if existing_count > 0:
+    if existing_count > 0 and not force:
         return {"hydrated": existing_count, "seasons": movie.get("seasons_count", 1), "cached": True}
 
     if not slug.startswith("cm-series-"):

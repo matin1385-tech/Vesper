@@ -20,7 +20,6 @@ export const WatchPage: React.FC = () => {
 
   const { data: movie } = useMovieDetailQuery(slug);
   const { data: allMovies = [] } = useMoviesQuery();
-  const { data: playback, refetch: refetchPlayback } = usePlaybackQuery(slug, episodeId);
 
   const [outgoingSync, setOutgoingSync] = useState<PlayerSyncEvent | null>(null);
   const [remoteSync, setRemoteSync] = useState<PlayerSyncEvent | null>(null);
@@ -33,6 +32,21 @@ export const WatchPage: React.FC = () => {
   }, [episodeId, episodes]);
 
   const currentEp = currentEpIndex >= 0 ? episodes[currentEpIndex] : episodes[0] ?? null;
+  const currentSeason = currentEp?.season_number ?? 1;
+  const seasons = useMemo(
+    () => Array.from(new Set(episodes.map((e) => e.season_number))).sort((a, b) => a - b),
+    [episodes]
+  );
+  const seasonEpisodes = useMemo(
+    () => episodes.filter((e) => e.season_number === currentSeason),
+    [episodes, currentSeason]
+  );
+
+  // Only request episode-specific playback when that episode actually has an HLS stream;
+  // otherwise keep the series/season trailer stable instead of reloading on every episode click.
+  const playbackEpId = currentEp?.has_hls ? currentEp.id : null;
+  const { data: playback, refetch: refetchPlayback } = usePlaybackQuery(slug, playbackEpId);
+
   const nextEp =
     currentEpIndex >= 0 && currentEpIndex + 1 < episodes.length
       ? episodes[currentEpIndex + 1]
@@ -139,9 +153,32 @@ export const WatchPage: React.FC = () => {
 
           {movie.media_type === 'series' && episodes.length > 0 && (
             <div className="glass p-3 mt-4">
-              <h2 className="h6 mb-3">Episodes</h2>
+              <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 className="h6 m-0">
+                  Season {currentSeason} · {seasonEpisodes.length} Episodes
+                </h2>
+                <div className="d-flex flex-wrap gap-2">
+                  {seasons.map((s) => {
+                    const firstInSeason = episodes.find((e) => e.season_number === s);
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        className={`chip chip-btn${s === currentSeason ? ' active' : ''}`}
+                        onClick={() => {
+                          if (firstInSeason) {
+                            navigate(`/watch/${movie.slug}?ep=${firstInSeason.id}`);
+                          }
+                        }}
+                      >
+                        Season {s}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
               <div className="d-flex flex-column gap-2">
-                {episodes.map((ep) => (
+                {seasonEpisodes.map((ep) => (
                   <div
                     key={ep.id}
                     className={`ep-row${currentEp?.id === ep.id ? ' active' : ''}`}
