@@ -939,6 +939,130 @@ async def complete_franchise_parts(db: Database) -> dict[str, int]:
     return {"added": added}
 
 
+async def sync_high_rated_cinemeta(
+    db: Database,
+    min_rating: float = 7.5,
+    max_skip: int = 2500,
+) -> dict[str, int]:
+    """Deep-scans Cinemeta `imdbRating` & `top` feeds up to `max_skip` and upserts ONLY titles
+    with `rating >= min_rating` into MongoDB (preserving all existing local MinIO poster keys).
+    """
+    urls: list[tuple[str, str]] = []
+    for mtype in ("movie", "series"):
+        for feed in ("imdbRating", "top"):
+            for skip in range(500, max_skip + 1, 50):
+                urls.append((mtype, f"{CATALOG_BASE}/{mtype}/{feed}/skip={skip}.json"))
+
+    sem = asyncio.Semaphore(16)
+    async with httpx.AsyncClient(
+        headers={"User-Agent": "VesperStreamingPlatform/3.0"},
+        follow_redirects=True,
+        timeout=20.0,
+    ) as client:
+        async def _fetch(mtype: str, u: str) -> tuple[str, list[dict[str, Any]]]:
+            async with sem:
+                try:
+                    r = await client.get(u)
+                    if r.status_code == 200:
+                        metas = (r.json() or {}).get("metas") or []
+                        if isinstance(metas, list):
+                            return mtype, metas
+                except Exception:
+                    pass
+                return mtype, []
+
+        batches = await asyncio.gather(*(_fetch(m, u) for m, u in urls))
+
+    existing_slugs = {d["slug"] for d in db["movies"].find({}, {"slug": 1})}
+    existing_titles = {
+        (d.get("media_type"), (d.get("title") or "").strip().lower())
+        for d in db["movies"].find({}, {"media_type": 1, "title": 1})
+    }
+
+    now = datetime.now(timezone.utc)
+    ops: list[UpdateOne] = []
+    added_movies = 0
+    added_series = 0
+
+    for mtype, metas in batches:
+        for raw in metas:
+            if not isinstance(raw, dict):
+                continue
+            norm = _normalize_item(raw, default_type=mtype, include_episodes=False)
+            if not norm:
+                continue
+            if (norm.get("rating") or 0.0) < min_rating:
+                continue
+            key = (norm["media_type"], norm["title"].strip().lower())
+            if norm["slug"] in existing_slugs or key in existing_titles:
+                continue
+            existing_slugs.add(norm["slug"])
+            existing_titles.add(key)
+
+            if norm["media_type"] == "movie":
+                added_movies += 1
+            else:
+                added_series += 1
+
+            ops.append(
+                UpdateOne(
+                    {"slug": norm["slug"]},
+                    {
+                        "$set": {
+                            "title": norm["title"],
+                            "media_type": norm["media_type"],
+                            "description": build_rich_description(norm),
+                            "release_year": norm["release_year"],
+                            "genres": norm["genres"],
+                            "rating": norm["rating"],
+                            "duration_sec": norm["duration_sec"],
+                            "poster_key": norm["poster_url"],
+                            "backdrop_key": norm["backdrop_url"],
+                            "trailer_url": norm["trailer_url"],
+                            "actors": norm["actors"],
+                            "directors": norm["directors"],
+                            "seasons_count": norm["seasons_count"],
+                            "imdb_id": str(raw.get("imdb_id") or raw.get("id") or "").strip() or None,
+                            "source": "cinemeta",
+                            "updated_at": now,
+                        },
+                        "$setOnInsert": {
+                            "slug": norm["slug"],
+                            "raw_video_key": None,
+                            "hls_master_key": None,
+                            "hls_key_hex": None,
+                            "preview_clip_key": None,
+                            "media_status": "ready",
+                            "transcode_job_id": None,
+                            "featured": False,
+                            "created_at": now,
+                        },
+                    },
+                    upsert=True,
+                )
+            )
+
+    if ops:
+        db["movies"].bulk_write(ops, ordered=False)
+
+    total_high_movies = db["movies"].count_documents({"media_type": "movie", "rating": {"$gte": min_rating}})
+    total_high_series = db["movies"].count_documents({"media_type": "series", "rating": {"$gte": min_rating}})
+    logger.info(
+        "Deep high-rated sync added %d movies & %d series (total >= %.1f: %d movies, %d series).",
+        added_movies,
+        added_series,
+        min_rating,
+        total_high_movies,
+        total_high_series,
+    )
+    return {
+        "added_movies": added_movies,
+        "added_series": added_series,
+        "total_high_movies": total_high_movies,
+        "total_high_series": total_high_series,
+    }
+
+
 async def drip_cache_missing_posters(db: Database, batch_size: int = 5, interval_sec: float = 180.0) -> None:
     """Background gentle drip: caches up to `batch_size` missing posters every `interval_sec`
     so the catalog slowly reaches 100% local MinIO posters with zero noticeable load.
