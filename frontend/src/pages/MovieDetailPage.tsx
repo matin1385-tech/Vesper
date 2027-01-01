@@ -22,7 +22,6 @@ export const MovieDetailPage: React.FC = () => {
   const { data: watchlist = [] } = useWatchlistQuery();
   const toggleMutation = useToggleWatchlistMutation();
   const [trailerOpen, setTrailerOpen] = useState(false);
-  const [selectedSeason, setSelectedSeason] = useState(1);
   const posterRef = useRef<HTMLDivElement | null>(null);
 
   const franchiseParts = useMemo(
@@ -30,16 +29,35 @@ export const MovieDetailPage: React.FC = () => {
     [movie, allMovies]
   );
 
-  const seasons = useMemo(() => {
-    const eps = movie?.episodes ?? [];
-    return Array.from(new Set(eps.map((e) => e.season_number))).sort((a, b) => a - b);
-  }, [movie?.episodes]);
-
-  const seasonEpisodes = useMemo(() => {
-    const eps = movie?.episodes ?? [];
-    const targetSeason = seasons.includes(selectedSeason) ? selectedSeason : seasons[0] ?? 1;
-    return eps.filter((e) => e.season_number === targetSeason);
-  }, [movie?.episodes, seasons, selectedSeason]);
+  const seasonCards = useMemo(() => {
+    if (!movie || movie.media_type !== 'series') return [];
+    const eps = movie.episodes ?? [];
+    const bySeason = new Map<number, typeof eps>();
+    for (const ep of eps) {
+      const list = bySeason.get(ep.season_number) ?? [];
+      list.push(ep);
+      bySeason.set(ep.season_number, list);
+    }
+    const seasonNums = Array.from(bySeason.keys()).sort((a, b) => a - b);
+    if (seasonNums.length > 0) {
+      return seasonNums.map((num) => {
+        const list = bySeason.get(num)!;
+        return {
+          seasonNumber: num,
+          episodeCount: list.length,
+          firstEpisodeId: list[0]?.id ?? null,
+          thumbUrl: list[0]?.still_url || movie.poster_url,
+        };
+      });
+    }
+    const fallbackCount = Math.max(1, movie.seasons_count || 1);
+    return Array.from({ length: fallbackCount }, (_, idx) => ({
+      seasonNumber: idx + 1,
+      episodeCount: 0,
+      firstEpisodeId: null as string | null,
+      thumbUrl: movie.poster_url,
+    }));
+  }, [movie]);
 
   const handleMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (lowMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -111,7 +129,7 @@ export const MovieDetailPage: React.FC = () => {
               <span className="chip">{movie.release_year}</span>
               <span className="chip">
                 {movie.media_type === 'series'
-                  ? `Series · ${movie.seasons_count || seasons.length} Seasons`
+                  ? `Series · ${movie.seasons_count || seasonCards.length} Seasons`
                   : 'Movie'}
               </span>
               {movie.genres.map((g) => (
@@ -201,44 +219,41 @@ export const MovieDetailPage: React.FC = () => {
         </section>
       )}
 
-      {movie.media_type === 'series' && seasons.length > 0 && (
+      {movie.media_type === 'series' && seasonCards.length > 0 && (
         <section className="glass p-4 mt-4">
           <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <h2 className="h5 m-0">Seasons &amp; Episodes</h2>
-            <div className="d-flex flex-wrap gap-2">
-              {seasons.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`chip chip-btn${(seasons.includes(selectedSeason) ? selectedSeason : seasons[0]) === s ? ' active' : ''}`}
-                  onClick={() => setSelectedSeason(s)}
-                >
-                  Season {s}
-                </button>
-              ))}
-            </div>
+            <h2 className="h5 m-0">Seasons ({seasonCards.length})</h2>
           </div>
-
-          <div className="d-flex flex-column gap-2">
-            {seasonEpisodes.map((ep) => (
-              <div key={ep.id} className="ep-row">
-                <div>
-                  <div className="fw-bold">
-                    E{ep.episode_number} · {ep.title}
-                    {ep.has_hls && <span className="chip score ms-2">HLS</span>}
-                  </div>
-                  <div className="small" style={{ opacity: 0.78 }}>
-                    {ep.description} ({Math.round(ep.duration_sec / 60)}m)
-                  </div>
-                </div>
+          <div className="d-flex flex-wrap gap-3">
+            {seasonCards.map((sc) => {
+              const target = sc.firstEpisodeId
+                ? `/watch/${movie.slug}?ep=${sc.firstEpisodeId}`
+                : `/watch/${movie.slug}`;
+              return (
                 <Link
-                  className="btn-x sun btn-sm-x"
-                  to={`/watch/${movie.slug}?ep=${ep.id}`}
+                  key={sc.seasonNumber}
+                  to={target}
+                  className="glass p-2 d-flex align-items-center gap-3 text-decoration-none"
+                  style={{ minWidth: 230, maxWidth: 300, borderRadius: 14 }}
                 >
-                  ▶ Play
+                  {sc.thumbUrl && (
+                    <img
+                      src={toThumbUrl(sc.thumbUrl)}
+                      alt={`${movie.title} Season ${sc.seasonNumber}`}
+                      loading="lazy"
+                      style={{ width: 52, height: 78, objectFit: 'cover', borderRadius: 8 }}
+                    />
+                  )}
+                  <div className="text-white">
+                    <div className="fw-bold">Season {sc.seasonNumber}</div>
+                    <div className="small opacity-75">
+                      {sc.episodeCount > 0 ? `${sc.episodeCount} Episodes` : movie.title}
+                    </div>
+                    <div className="small text-warning mt-1">▶ Watch Season</div>
+                  </div>
                 </Link>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
