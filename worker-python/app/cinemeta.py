@@ -454,6 +454,7 @@ async def sync_cinemeta_to_mongodb(
                 "actors": norm["actors"],
                 "directors": norm["directors"],
                 "seasons_count": norm["seasons_count"],
+                "imdb_id": str(raw.get("imdb_id") or raw.get("id") or "").strip() or None,
                 "source": "cinemeta",
                 "updated_at": now,
             }
@@ -720,8 +721,15 @@ def enrich_catalog_descriptions(db: Database) -> dict[str, int]:
     return {"checked": len(docs), "enriched": len(ops)}
 
 
+KNOWN_SERIES_IMDB: dict[str, str] = {
+    "breaking-bad": "tt0903747",
+    "friends": "tt0108778",
+    "the-office": "tt0386676",
+}
+
+
 async def hydrate_series_episodes(db: Database, slug: str, force: bool = False) -> dict[str, Any]:
-    """Lazily fetches ALL seasons & episodes for a mirrored Cinemeta series ONCE and stores them in MongoDB."""
+    """Lazily fetches ALL seasons & episodes for a series ONCE and stores them cleanly in MongoDB."""
     movie = db["movies"].find_one({"slug": slug})
     if not movie or movie.get("media_type") != "series":
         return {"hydrated": 0, "seasons": 0}
@@ -731,20 +739,28 @@ async def hydrate_series_episodes(db: Database, slug: str, force: bool = False) 
     if existing_count > 0 and not force:
         return {"hydrated": existing_count, "seasons": movie.get("seasons_count", 1), "cached": True}
 
-    if not slug.startswith("cm-series-"):
-        return {"hydrated": 0, "seasons": movie.get("seasons_count", 1)}
+    imdb_id = (
+        movie.get("imdb_id")
+        or (slug.removeprefix("cm-series-") if slug.startswith("cm-series-") else None)
+        or KNOWN_SERIES_IMDB.get(slug)
+    )
+    if not imdb_id:
+        return {"hydrated": existing_count, "seasons": movie.get("seasons_count", 1)}
 
-    imdb_id = slug.removeprefix("cm-series-")
     meta = await fetch_discover_meta("series", imdb_id)
     if not meta:
-        return {"hydrated": 0, "seasons": movie.get("seasons_count", 1)}
+        return {"hydrated": existing_count, "seasons": movie.get("seasons_count", 1)}
 
     eps = meta.get("episodes") or []
     ops: list[UpdateOne] = []
+    valid_pairs: set[tuple[int, int]] = set()
     seasons_set: set[int] = set()
     for ep in eps:
-        s_num = int(ep.get("season_number") or 1)
-        e_num = int(ep.get("episode_number") or 1)
+        s_num = int(ep.get("season_number") or 0)
+        e_num = int(ep.get("episode_number") or 0)
+        if s_num <= 0 or e_num <= 0:
+            continue
+        valid_pairs.add((s_num, e_num))
         seasons_set.add(s_num)
         ep_desc = (ep.get("description") or "").strip() or (
             f"Season {s_num}, Episode {e_num} of {movie.get('title', '')}."
@@ -776,10 +792,21 @@ async def hydrate_series_episodes(db: Database, slug: str, force: bool = False) 
         )
 
     if ops:
+        # Remove any stale/bogus episodes (e.g. old Season-0 specials) that aren't in the clean Cinemeta set
+        stale_ids = [
+            d["_id"]
+            for d in db["episodes"].find(
+                {"movie_id": oid, "hls_master_key": None},
+                {"_id": 1, "season_number": 1, "episode_number": 1},
+            )
+            if (d.get("season_number"), d.get("episode_number")) not in valid_pairs
+        ]
+        if stale_ids:
+            db["episodes"].delete_many({"_id": {"$in": stale_ids}})
         db["episodes"].bulk_write(ops, ordered=False)
 
     seasons_count = len(seasons_set) or int(meta.get("seasons_count") or 1)
-    updates: dict[str, Any] = {"seasons_count": seasons_count}
+    updates: dict[str, Any] = {"seasons_count": seasons_count, "imdb_id": imdb_id}
     if meta.get("description") and len(meta["description"]) > 120:
         enriched_doc = {**movie, "description": meta["description"], "seasons_count": seasons_count}
         updates["description"] = build_rich_description(enriched_doc)
